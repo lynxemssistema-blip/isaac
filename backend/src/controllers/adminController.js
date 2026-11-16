@@ -683,6 +683,146 @@ export async function updateUserWhatsappAccess(req, res) {
   }
 }
 
+// 16C. Excluir permanentemente um usuário (Conta do App no Supabase Auth + Perfil + vínculos) ou Ficha de Inscrição
+export async function deleteAdminUser(req, res) {
+  try {
+    const userId = String(req.params.id || '').trim();
+    if (!userId) {
+      return res.status(400).json({ error: 'ID do usuário é obrigatório para exclusão.' });
+    }
+
+    if (req.user?.id && String(req.user.id) === userId) {
+      return res.status(400).json({ error: 'Por segurança, você não pode excluir sua própria conta ativa.' });
+    }
+
+    const { data: targetProfile, error: profileLookupErr } = await supabaseAdmin
+      .from('izaque_profiles')
+      .select('id, full_name, email, role')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (profileLookupErr) throw profileLookupErr;
+
+    if (targetProfile) {
+      const normalizedEmail = String(targetProfile.email || '').trim().toLowerCase();
+      if (normalizedEmail === 'edsonmanoel2012@gmail.com') {
+        return res.status(403).json({ error: 'A conta principal do Super Admin é protegida e não pode ser excluída.' });
+      }
+      if (targetProfile.role === 'master' && req.user?.role !== 'master') {
+        return res.status(403).json({ error: 'Apenas um Super Admin (master) pode excluir outra conta master.' });
+      }
+
+      const nowIso = new Date().toISOString();
+
+      // 1. Desvincula referências em agendas/logs/pedidos para preservar histórico operacional sem erro de FK
+      await Promise.allSettled([
+        supabaseAdmin
+          .from('izaque_whatsapp_contacts')
+          .update({
+            is_registered_user: false,
+            app_user_id: null,
+            app_full_name: null,
+            app_email: null,
+            app_plan_id: null,
+            app_plan_status: null,
+            updated_at: nowIso,
+          })
+          .eq('app_user_id', userId),
+        supabaseAdmin
+          .from('izaque_whatsapp_outreach_logs')
+          .update({ app_user_id: null })
+          .eq('app_user_id', userId),
+        supabaseAdmin
+          .from('izaque_ebook_orders')
+          .update({ user_id: null })
+          .eq('user_id', userId),
+        supabaseAdmin
+          .from('izaque_whatsapp_webhook_events')
+          .update({ matched_user_id: null })
+          .eq('matched_user_id', userId),
+        supabaseAdmin
+          .from('izaque_pdf_deliveries')
+          .update({ user_id: null })
+          .eq('user_id', userId),
+        supabaseAdmin
+          .from('izaque_project_discussions')
+          .update({ created_by_user_id: null })
+          .eq('created_by_user_id', userId),
+        supabaseAdmin
+          .from('izaque_project_discussion_messages')
+          .update({ author_user_id: null })
+          .eq('author_user_id', userId),
+        supabaseAdmin
+          .from('izaque_project_builder_directives')
+          .update({ created_by_user_id: null })
+          .eq('created_by_user_id', userId),
+      ]);
+
+      // 2. Remove registros vinculados diretamente ao usuário
+      await Promise.allSettled([
+        supabaseAdmin.from('izaque_user_group_members').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_user_notifications').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_subscriptions').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_terms_acceptances').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_feedbacks').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_whatsapp_followups').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_creative_troubles').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_user_memories').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_messages').delete().eq('user_id', userId),
+        supabaseAdmin.from('izaque_chat_sessions').delete().eq('user_id', userId),
+      ]);
+
+      // 3. Remove o perfil público e a conta no Supabase Auth
+      const { error: delProfileErr } = await supabaseAdmin
+        .from('izaque_profiles')
+        .delete()
+        .eq('id', userId);
+
+      if (delProfileErr) throw delProfileErr;
+
+      const { error: authDelErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
+      if (authDelErr && !/not found|user_not_found/i.test(String(authDelErr.message || ''))) {
+        console.warn(`⚠️ [Delete User] Perfil removido, aviso ao remover auth.users (${userId}):`, authDelErr.message);
+      }
+
+      invalidateAuthCache();
+      console.log(
+        `🗑️ [User Deleted] Conta ${targetProfile.email || userId} (${targetProfile.full_name || 'Sem nome'}) excluída por ${req.user?.email || 'admin'}`
+      );
+
+      return res.status(200).json({
+        success: true,
+        deletedId: userId,
+        accountType: 'app',
+        message: `Usuário "${targetProfile.full_name || targetProfile.email || userId}" excluído permanentemente.`,
+      });
+    }
+
+    // Fallback: caso seja uma ficha da tabela izaque_inscriptions
+    const { data: deletedInsc, error: inscDelErr } = await supabaseAdmin
+      .from('izaque_inscriptions')
+      .delete()
+      .eq('id', userId)
+      .select('id, full_name, email')
+      .maybeSingle();
+
+    if (inscDelErr) throw inscDelErr;
+    if (!deletedInsc) {
+      return res.status(404).json({ error: 'Usuário ou ficha de inscrição não encontrado.' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      deletedId: userId,
+      accountType: 'inscricao',
+      message: `Ficha de "${deletedInsc.full_name || deletedInsc.email || userId}" excluída com sucesso.`,
+    });
+  } catch (error) {
+    console.error('❌ Erro ao excluir usuário:', error);
+    res.status(500).json({ error: 'Erro ao excluir usuário.', details: error.message });
+  }
+}
+
 // 17. Listar todos os pedidos e assinaturas PIX
 export async function getAdminSubscriptions(req, res) {
   try {

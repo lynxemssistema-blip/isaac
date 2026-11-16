@@ -345,6 +345,19 @@ export async function updateUserWhatsappAccess({ userId, enabled, durationMode =
   return data;
 }
 
+export async function deleteAdminUserApi(userId) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao excluir usuário.');
+  }
+
+  return data;
+}
+
 export async function fetchAdminSubscriptions() {
   try {
     const res = await authFetch(`${BACKEND_URL}/api/admin/subscriptions`);
@@ -1735,5 +1748,93 @@ export async function testAdminAiEngineApi({ targetProvider = 'vps', vpsModelOve
   return data;
 }
 
+async function projectBridgeRequest(path, { method = 'GET', body, fallbackError = 'Erro na operação do projeto.' } = {}) {
+  const options = { method };
+  if (body !== undefined) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(body);
+  }
+  const res = await authFetch(`${BACKEND_URL}${path}`, options);
+  const ct = res.headers.get('content-type') || '';
+  const data = ct.includes('application/json') ? await res.json().catch(() => ({})) : {};
+  if (!res.ok) {
+    throw new Error(data.error || fallbackError);
+  }
+  return data;
+}
 
+export async function fetchProjectDiscussions() {
+  return await projectBridgeRequest('/api/admin/project/discussions', {
+    fallbackError: 'Falha ao carregar conversas da equipe.',
+  });
+}
 
+export async function createProjectDiscussion(payload) {
+  return await projectBridgeRequest('/api/admin/project/discussions', {
+    method: 'POST',
+    body: payload,
+    fallbackError: 'Falha ao criar tópico de conversa.',
+  });
+}
+
+export async function deleteProjectDiscussion(id) {
+  return await projectBridgeRequest(`/api/admin/project/discussions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    fallbackError: 'Falha ao excluir tópico de conversa.',
+  });
+}
+
+export async function fetchProjectDiscussionMessages(discussionId) {
+  return await projectBridgeRequest(`/api/admin/project/discussions/${encodeURIComponent(discussionId)}/messages`, {
+    fallbackError: 'Falha ao carregar mensagens da discussão.',
+  });
+}
+
+export async function createProjectDiscussionMessage(discussionId, payload) {
+  return await projectBridgeRequest(`/api/admin/project/discussions/${encodeURIComponent(discussionId)}/messages`, {
+    method: 'POST',
+    body: payload,
+    fallbackError: 'Falha ao enviar mensagem da equipe.',
+  });
+}
+
+export async function generateBuilderDirectiveFromDiscussion(discussionId, payload = {}) {
+  return await projectBridgeRequest(
+    `/api/admin/project/discussions/${encodeURIComponent(discussionId)}/generate-directive`,
+    {
+      method: 'POST',
+      body: payload,
+      fallbackError: 'Falha ao sintetizar conversa para o Builder.',
+    }
+  );
+}
+
+export async function fetchProjectBuilderDirectives(status = 'all') {
+  const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+  return await projectBridgeRequest(`/api/admin/project/builder-directives${qs}`, {
+    fallbackError: 'Falha ao carregar a Fila do Builder.',
+  });
+}
+
+export async function createProjectBuilderDirective(payload) {
+  return await projectBridgeRequest('/api/admin/project/builder-directives', {
+    method: 'POST',
+    body: payload,
+    fallbackError: 'Falha ao criar instrução na Fila do Builder.',
+  });
+}
+
+export async function updateProjectBuilderDirective(id, payload) {
+  return await projectBridgeRequest(`/api/admin/project/builder-directives/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+    fallbackError: 'Falha ao atualizar diretiva do Builder.',
+  });
+}
+
+export async function deleteProjectBuilderDirective(id) {
+  return await projectBridgeRequest(`/api/admin/project/builder-directives/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    fallbackError: 'Falha ao excluir diretiva do Builder.',
+  });
+}

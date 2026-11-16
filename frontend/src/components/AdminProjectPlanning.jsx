@@ -27,6 +27,16 @@ import {
   Layers,
   Sparkles,
   Info,
+  MessageSquare,
+  Bot,
+  Terminal,
+  Copy,
+  Check,
+  ArrowRight,
+  FileText,
+  Pin,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
 import {
   fetchProjectMembers,
@@ -44,6 +54,16 @@ import {
   triggerTaskReminder,
   runAutomatedRemindersCheck,
   fetchProjectNotificationsLog,
+  fetchProjectDiscussions,
+  createProjectDiscussion,
+  deleteProjectDiscussion,
+  fetchProjectDiscussionMessages,
+  createProjectDiscussionMessage,
+  generateBuilderDirectiveFromDiscussion,
+  fetchProjectBuilderDirectives,
+  createProjectBuilderDirective,
+  updateProjectBuilderDirective,
+  deleteProjectBuilderDirective,
 } from '../services/adminApi';
 
 const STATUS_COLUMNS = [
@@ -60,6 +80,31 @@ const PRIORITY_BADGES = {
   low: { label: 'Baixa', bg: 'bg-stone-100 dark:bg-slate-700/60 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-600' },
 };
 
+const DISCUSSION_CATEGORIES = {
+  adjustment: { label: 'Ajuste no ISAAC', color: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+  bugfix: { label: 'Correção de Bug', color: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+  new_feature: { label: 'Nova Funcionalidade', color: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30' },
+  ux_design: { label: 'UX / Layout', color: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30' },
+  general: { label: 'Alinhamento Geral', color: 'bg-stone-500/15 text-stone-700 dark:text-stone-300 border-stone-500/30' },
+};
+
+const DIRECTIVE_STATUS_META = {
+  draft_review: { label: 'Rascunho', badge: 'bg-stone-100 dark:bg-slate-700 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-600' },
+  queued_for_agent: { label: 'Na Fila do Agente', badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+  agent_studying: { label: 'Em Estudo (Aprovação)', badge: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30' },
+  approved_implementing: { label: 'Aprovada (Executando)', badge: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30' },
+  implemented: { label: 'Implementada', badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+  rejected: { label: 'Recusada', badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+};
+
+const DIFFICULTY_META = {
+  low: { label: 'Baixo', badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+  medium: { label: 'Médio', badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+  high: { label: 'Alto', badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+};
+
+const formatDirectiveCode = (num) => (num !== undefined && num !== null ? `#${String(num).padStart(3, '0')}` : '#---');
+
 export default function AdminProjectPlanning({ currentUser }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -68,8 +113,55 @@ export default function AdminProjectPlanning({ currentUser }) {
   const [tasks, setTasks] = useState([]);
   const [notificationsLog, setNotificationsLog] = useState([]);
 
-  // Modo de visualização: 'kanban' | 'roadmap' | 'list'
+  // Modo de visualização: 'kanban' | 'roadmap' | 'list' | 'discussions' | 'builder_queue'
   const [viewMode, setViewMode] = useState('kanban');
+
+  // Estados da Ponte Equipe ⇄ Agente Builder (Sala da Equipe + Fila)
+  const [discussions, setDiscussions] = useState([]);
+  const [directives, setDirectives] = useState([]);
+  const [selectedDiscussionId, setSelectedDiscussionId] = useState(null);
+  const [discussionMessages, setDiscussionMessages] = useState([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [discussionSearch, setDiscussionSearch] = useState('');
+  const [newMessageContent, setNewMessageContent] = useState('');
+  const [newMessageType, setNewMessageType] = useState('comment');
+  const [sendingMessage, setSendingMessage] = useState(false);
+
+  const [isNewDiscussionModalOpen, setIsNewDiscussionModalOpen] = useState(false);
+  const [newDiscussionForm, setNewDiscussionForm] = useState({
+    title: '',
+    category: 'adjustment',
+    linked_task_id: '',
+    linked_milestone_id: '',
+    initial_message: '',
+    message_type: 'comment',
+  });
+  const [creatingDiscussion, setCreatingDiscussion] = useState(false);
+
+  const [isGenerateDirectiveModalOpen, setIsGenerateDirectiveModalOpen] = useState(false);
+  const [generateDirectiveForm, setGenerateDirectiveForm] = useState({
+    priority: 'medium',
+    autoQueue: true,
+    createKanbanTask: false,
+    customNotes: '',
+  });
+  const [generatingDirective, setGeneratingDirective] = useState(false);
+
+  const [directiveStatusFilter, setDirectiveStatusFilter] = useState('all');
+  const [isDirectiveModalOpen, setIsDirectiveModalOpen] = useState(false);
+  const [editingDirective, setEditingDirective] = useState(null);
+  const [directiveForm, setDirectiveForm] = useState({
+    title: '',
+    category: 'adjustment',
+    priority: 'medium',
+    status: 'queued_for_agent',
+    team_summary: '',
+    technical_instructions: '',
+    acceptance_criteria: '',
+    affected_areas: '',
+  });
+  const [savingDirective, setSavingDirective] = useState(false);
+  const [copiedDirectiveId, setCopiedDirectiveId] = useState(null);
 
   // Filtros
   const [filterMilestone, setFilterMilestone] = useState('all');
@@ -99,20 +191,50 @@ export default function AdminProjectPlanning({ currentUser }) {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
+  const loadDiscussionMessages = async (discussionId) => {
+    if (!discussionId) {
+      setDiscussionMessages([]);
+      return;
+    }
+    try {
+      setLoadingMessages(true);
+      const msgs = await fetchProjectDiscussionMessages(discussionId);
+      setDiscussionMessages(msgs || []);
+    } catch (err) {
+      console.error('Erro ao carregar mensagens da discussão:', err);
+      showToast('Erro ao carregar mensagens da conversa.', true);
+    } finally {
+      setLoadingMessages(false);
+    }
+  };
+
   const loadData = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
       else setRefreshing(true);
 
-      const [membersData, milestonesData, tasksData] = await Promise.all([
+      const [membersData, milestonesData, tasksData, discussionsData, directivesData] = await Promise.all([
         fetchProjectMembers(),
         fetchProjectMilestones(),
         fetchProjectTasks(),
+        fetchProjectDiscussions().catch(() => []),
+        fetchProjectBuilderDirectives('all').catch(() => []),
       ]);
 
+      const discList = discussionsData || [];
       setMembers(membersData || []);
       setMilestones(milestonesData || []);
       setTasks(tasksData || []);
+      setDiscussions(discList);
+      setDirectives(directivesData || []);
+
+      if (discList.length > 0) {
+        setSelectedDiscussionId((prev) =>
+          prev && discList.some((d) => d.id === prev) ? prev : discList[0].id
+        );
+      } else {
+        setSelectedDiscussionId(null);
+      }
     } catch (err) {
       console.error('Erro ao carregar dados do projeto:', err);
       showToast('Erro ao carregar dados: ' + err.message, true);
@@ -125,6 +247,236 @@ export default function AdminProjectPlanning({ currentUser }) {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    loadDiscussionMessages(selectedDiscussionId);
+  }, [selectedDiscussionId]);
+
+  const activeDiscussion = useMemo(
+    () => discussions.find((d) => d.id === selectedDiscussionId) || null,
+    [discussions, selectedDiscussionId]
+  );
+
+  const openDiscussionsCount = useMemo(
+    () => discussions.filter((d) => d.status === 'open').length,
+    [discussions]
+  );
+
+  const activeQueueCount = useMemo(
+    () =>
+      directives.filter((d) =>
+        ['queued_for_agent', 'agent_studying', 'approved_implementing'].includes(d.status)
+      ).length,
+    [directives]
+  );
+
+  const filteredDiscussions = useMemo(() => {
+    if (!discussionSearch.trim()) return discussions;
+    const q = discussionSearch.toLowerCase();
+    return discussions.filter(
+      (d) =>
+        (d.title || '').toLowerCase().includes(q) ||
+        (d.created_by_name || '').toLowerCase().includes(q)
+    );
+  }, [discussions, discussionSearch]);
+
+  const filteredDirectives = useMemo(() => {
+    if (directiveStatusFilter === 'all') return directives;
+    return directives.filter((d) => d.status === directiveStatusFilter);
+  }, [directives, directiveStatusFilter]);
+
+  const canDeleteDiscussion = (disc) =>
+    Boolean(
+      currentUser?.role === 'master' ||
+        currentUser?.email === 'edsonmanoel2012@gmail.com' ||
+        (currentUser?.id && disc?.created_by_user_id && String(disc.created_by_user_id) === String(currentUser.id))
+    );
+
+  const handleCreateDiscussion = async (e) => {
+    e.preventDefault();
+    if (!newDiscussionForm.title.trim()) {
+      showToast('Informe um título para o tópico de conversa.', true);
+      return;
+    }
+    try {
+      setCreatingDiscussion(true);
+      const created = await createProjectDiscussion({
+        title: newDiscussionForm.title.trim(),
+        category: newDiscussionForm.category,
+        linked_task_id: newDiscussionForm.linked_task_id || null,
+        linked_milestone_id: newDiscussionForm.linked_milestone_id || null,
+        initial_message: newDiscussionForm.initial_message.trim(),
+        message_type: newDiscussionForm.message_type,
+      });
+      setIsNewDiscussionModalOpen(false);
+      setNewDiscussionForm({
+        title: '',
+        category: 'adjustment',
+        linked_task_id: '',
+        linked_milestone_id: '',
+        initial_message: '',
+        message_type: 'comment',
+      });
+      await loadData(true);
+      if (created?.id) setSelectedDiscussionId(created.id);
+      showToast('Tópico criado na Sala da Equipe!');
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setCreatingDiscussion(false);
+    }
+  };
+
+  const handleDeleteDiscussion = async (disc) => {
+    if (!window.confirm(`Excluir o tópico "${disc.title}" e suas mensagens?`)) return;
+    try {
+      await deleteProjectDiscussion(disc.id);
+      showToast('Tópico excluído.');
+      await loadData(true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  const handleSendMessage = async (e) => {
+    e.preventDefault();
+    if (!selectedDiscussionId || !newMessageContent.trim()) return;
+    try {
+      setSendingMessage(true);
+      await createProjectDiscussionMessage(selectedDiscussionId, {
+        content: newMessageContent.trim(),
+        message_type: newMessageType,
+      });
+      setNewMessageContent('');
+      setNewMessageType('comment');
+      await Promise.all([loadDiscussionMessages(selectedDiscussionId), loadData(true)]);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setSendingMessage(false);
+    }
+  };
+
+  const handleGenerateDirective = async (e) => {
+    e.preventDefault();
+    if (!activeDiscussion) return;
+    try {
+      setGeneratingDirective(true);
+      const result = await generateBuilderDirectiveFromDiscussion(activeDiscussion.id, generateDirectiveForm);
+      setIsGenerateDirectiveModalOpen(false);
+      setGenerateDirectiveForm({
+        priority: 'medium',
+        autoQueue: true,
+        createKanbanTask: false,
+        customNotes: '',
+      });
+      await Promise.all([loadDiscussionMessages(activeDiscussion.id), loadData(true)]);
+      const code = formatDirectiveCode(result?.directive?.directive_number);
+      showToast(`Resumo ${code} gerado e enviado para a Fila do Builder!`);
+      setViewMode('builder_queue');
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setGeneratingDirective(false);
+    }
+  };
+
+  const openCreateDirectiveModal = () => {
+    setEditingDirective(null);
+    setDirectiveForm({
+      title: '',
+      category: 'adjustment',
+      priority: 'medium',
+      status: 'queued_for_agent',
+      team_summary: '',
+      technical_instructions: '',
+      acceptance_criteria: '',
+      affected_areas: '',
+    });
+    setIsDirectiveModalOpen(true);
+  };
+
+  const openEditDirectiveModal = (dir) => {
+    setEditingDirective(dir);
+    setDirectiveForm({
+      title: dir.title || '',
+      category: dir.category || 'adjustment',
+      priority: dir.priority || 'medium',
+      status: dir.status || 'queued_for_agent',
+      team_summary: dir.team_summary || '',
+      technical_instructions: Array.isArray(dir.technical_instructions) ? dir.technical_instructions.join('\n') : '',
+      acceptance_criteria: Array.isArray(dir.acceptance_criteria) ? dir.acceptance_criteria.join('\n') : '',
+      affected_areas: Array.isArray(dir.affected_areas) ? dir.affected_areas.join(', ') : '',
+    });
+    setIsDirectiveModalOpen(true);
+  };
+
+  const handleSaveDirectiveModal = async (e) => {
+    e.preventDefault();
+    const splitLines = (txt) =>
+      String(txt || '')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const splitAreas = (txt) =>
+      String(txt || '')
+        .split(/[,\r\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+    const payload = {
+      title: directiveForm.title.trim(),
+      category: directiveForm.category,
+      priority: directiveForm.priority,
+      status: directiveForm.status,
+      team_summary: directiveForm.team_summary.trim(),
+      technical_instructions: splitLines(directiveForm.technical_instructions),
+      acceptance_criteria: splitLines(directiveForm.acceptance_criteria),
+      affected_areas: splitAreas(directiveForm.affected_areas),
+    };
+
+    try {
+      setSavingDirective(true);
+      if (editingDirective) {
+        await updateProjectBuilderDirective(editingDirective.id, payload);
+        showToast(`Diretiva ${formatDirectiveCode(editingDirective.directive_number)} atualizada!`);
+      } else {
+        await createProjectBuilderDirective(payload);
+        showToast('Instrução criada na Fila do Builder!');
+      }
+      setIsDirectiveModalOpen(false);
+      await loadData(true);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setSavingDirective(false);
+    }
+  };
+
+  const handleDeleteDirective = async (dir) => {
+    const code = formatDirectiveCode(dir.directive_number);
+    if (!window.confirm(`Excluir a diretiva ${code} ("${dir.title}") da Fila do Builder?`)) return;
+    try {
+      await deleteProjectBuilderDirective(dir.id);
+      showToast(`Diretiva ${code} removida.`);
+      await loadData(true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  const handleCopyPromptForAntigravity = async (dir) => {
+    const code = formatDirectiveCode(dir.directive_number);
+    const promptText = `Analise a demanda ${code} ("${dir.title}") da Fila do Builder na Gestão do Projeto, apresente os lados positivos, negativos e o grau de dificuldade, e peça minha aprovação.`;
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setCopiedDirectiveId(dir.id);
+      setTimeout(() => setCopiedDirectiveId((cur) => (cur === dir.id ? null : cur)), 2500);
+      showToast(`Prompt da demanda ${code} copiado para colar no Antigravity!`);
+    } catch {
+      showToast('Não foi possível copiar automaticamente. Selecione e copie o código manualmente.', true);
+    }
+  };
 
   // Métricas do Projeto
   const projectMetrics = useMemo(() => {
@@ -427,12 +779,29 @@ export default function AdminProjectPlanning({ currentUser }) {
             <span>Gestão & Cronograma do Projeto</span>
           </h1>
           <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 font-serif mt-1">
-            Planejamento de etapas, atribuição de atividades para a equipe e cobrança automática de prazos via e-mail.
+            Planejamento de etapas, sala de alinhamento da equipe e Fila Oficial de demandas para o Agente Builder Antigravity.
           </p>
         </div>
 
         {/* BOTÕES DE AÇÃO SUPERIORES */}
         <div className="flex flex-wrap items-center gap-2 pt-2 md:pt-0">
+          <button
+            onClick={() => setViewMode('discussions')}
+            className={`px-3.5 py-2 rounded-xl font-medium text-xs shadow-sm transition flex items-center gap-1.5 border ${
+              viewMode === 'discussions' || viewMode === 'builder_queue'
+                ? 'bg-amber-500 text-slate-950 border-amber-400'
+                : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border-amber-500/30'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>Sala da Equipe & Builder</span>
+            {activeQueueCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-amber-300 dark:bg-amber-950 dark:text-amber-200">
+                {activeQueueCount}
+              </span>
+            )}
+          </button>
+
           <button
             onClick={() => {
               setEditingTask(null);
@@ -556,13 +925,13 @@ export default function AdminProjectPlanning({ currentUser }) {
       {/* BARRA DE CONTROLE: MODOS DE VISUALIZAÇÃO E FILTROS */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-slate-800/60 p-4 rounded-2xl border border-stone-200/80 dark:border-slate-700 shadow-sm">
         {/* Alternador de Visualização */}
-        <div className="flex items-center gap-1 bg-stone-100 dark:bg-slate-900/60 p-1 rounded-xl">
+        <div className="flex flex-wrap items-center gap-1 bg-stone-100 dark:bg-slate-900/60 p-1 rounded-xl">
           <button
             onClick={() => setViewMode('kanban')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
               viewMode === 'kanban'
                 ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
             <Kanban className="w-3.5 h-3.5" />
@@ -574,7 +943,7 @@ export default function AdminProjectPlanning({ currentUser }) {
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
               viewMode === 'roadmap'
                 ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -586,15 +955,46 @@ export default function AdminProjectPlanning({ currentUser }) {
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
               viewMode === 'list'
                 ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
             <List className="w-3.5 h-3.5" />
             <span>Lista Detalhada</span>
           </button>
+
+          <button
+            onClick={() => setViewMode('discussions')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
+              viewMode === 'discussions'
+                ? 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 shadow-xs'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Sala da Equipe (Chat)</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              {openDiscussionsCount > 0 ? openDiscussionsCount : discussions.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setViewMode('builder_queue')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
+              viewMode === 'builder_queue'
+                ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>Fila do Builder (Antigravity)</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+              {activeQueueCount > 0 ? activeQueueCount : directives.length}
+            </span>
+          </button>
         </div>
 
-        {/* Filtros de Busca e Seleção */}
+        {/* Filtros de Busca e Seleção (apenas Kanban/Roadmap/Lista) */}
+        {(viewMode === 'kanban' || viewMode === 'roadmap' || viewMode === 'list') && (
         <div className="flex flex-wrap items-center gap-2">
           {/* Busca por texto */}
           <div className="relative flex-1 sm:flex-initial">
@@ -636,6 +1036,7 @@ export default function AdminProjectPlanning({ currentUser }) {
             ))}
           </select>
         </div>
+        )}
       </div>
 
       {/* ========================================================================= */}
@@ -1073,6 +1474,604 @@ export default function AdminProjectPlanning({ currentUser }) {
       )}
 
       {/* ========================================================================= */}
+      {/* 4. VISÃO SALA DA EQUIPE (CONVERSAS AUTORIZADAS ⇄ SÍNTESE BUILDER) */}
+      {/* ========================================================================= */}
+      {viewMode === 'discussions' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Coluna Esquerda: Lista de Tópicos */}
+          <div className="lg:col-span-4 bg-white dark:bg-slate-800/90 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  Tópicos da Equipe ({discussions.length})
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsNewDiscussionModalOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium transition flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Nova Conversa</span>
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+              <input
+                type="text"
+                placeholder="Buscar tópico ou autor..."
+                value={discussionSearch}
+                onChange={(e) => setDiscussionSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-800 dark:text-stone-200 focus:outline-none focus:border-teal-600"
+              />
+            </div>
+
+            <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
+              {filteredDiscussions.map((disc) => {
+                const isSelected = disc.id === selectedDiscussionId;
+                const catMeta = DISCUSSION_CATEGORIES[disc.category] || DISCUSSION_CATEGORIES.adjustment;
+                const isSummarized = disc.status === 'summarized';
+                return (
+                  <div
+                    key={disc.id}
+                    onClick={() => setSelectedDiscussionId(disc.id)}
+                    className={`w-full text-left p-3.5 rounded-2xl border cursor-pointer transition space-y-2 ${
+                      isSelected
+                        ? 'bg-amber-500/10 border-amber-500/50 dark:bg-amber-500/15'
+                        : 'bg-stone-50/70 dark:bg-slate-900/50 border-stone-200/70 dark:border-slate-700/70 hover:border-teal-600/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${catMeta.color}`}>
+                        {catMeta.label}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            isSummarized
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                          }`}
+                        >
+                          {isSummarized ? 'Resumo na Fila' : 'Em Debate'}
+                        </span>
+                        {canDeleteDiscussion(disc) && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteDiscussion(disc);
+                            }}
+                            title="Excluir Tópico"
+                            className="p-1 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <h4 className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100 leading-snug line-clamp-2">
+                      {disc.title}
+                    </h4>
+
+                    <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
+                      <span className="truncate">Por {disc.created_by_name}</span>
+                      <span className="shrink-0">
+                        {disc.messages_count || 0} msg •{' '}
+                        {new Date(disc.last_message_at || disc.created_at).toLocaleDateString('pt-BR')}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {filteredDiscussions.length === 0 && (
+                <div className="py-10 text-center border-2 border-dashed border-stone-200 dark:border-slate-700 rounded-2xl px-4 space-y-2">
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Nenhum tópico de conversa encontrado.
+                  </p>
+                  <button
+                    onClick={() => setIsNewDiscussionModalOpen(true)}
+                    className="px-3 py-1.5 rounded-xl bg-teal-700 text-white text-xs font-medium hover:bg-teal-800 transition"
+                  >
+                    + Iniciar Nova Conversa
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Coluna Direita: Mensagens & Botão de Resumo para o Builder */}
+          <div className="lg:col-span-8 bg-white dark:bg-slate-800/90 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm p-5 flex flex-col min-h-[560px]">
+            {activeDiscussion ? (
+              <>
+                {/* Cabeçalho do Tópico Ativo */}
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-stone-100 dark:border-slate-700">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${
+                          (DISCUSSION_CATEGORIES[activeDiscussion.category] || DISCUSSION_CATEGORIES.adjustment).color
+                        }`}
+                      >
+                        {(DISCUSSION_CATEGORIES[activeDiscussion.category] || DISCUSSION_CATEGORIES.adjustment).label}
+                      </span>
+                      {activeDiscussion.milestone?.title && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-stone-100 dark:bg-slate-700 text-stone-700 dark:text-stone-300">
+                          Etapa: {activeDiscussion.milestone.title}
+                        </span>
+                      )}
+                      {activeDiscussion.task?.title && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-teal-500/10 text-teal-700 dark:text-teal-300">
+                          Kanban: {activeDiscussion.task.title}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-base sm:text-lg font-serif font-medium text-stone-900 dark:text-stone-100">
+                      {activeDiscussion.title}
+                    </h3>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      Aberto por <strong className="text-stone-700 dark:text-stone-200">{activeDiscussion.created_by_name}</strong> •{' '}
+                      As mensagens marcadas como <strong>Decisão da Equipe</strong> têm prioridade máxima na geração do resumo para o Builder.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {activeDiscussion.status === 'summarized' && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('builder_queue')}
+                        className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-slate-700 hover:bg-stone-200 dark:hover:bg-slate-600 text-stone-700 dark:text-stone-200 text-xs font-medium transition flex items-center gap-1.5"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" />
+                        <span>Ver na Fila</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setIsGenerateDirectiveModalOpen(true)}
+                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-semibold text-xs shadow-sm transition flex items-center gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Gerar Resumo p/ Agente Builder</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Lista Cronológica de Mensagens */}
+                <div className="flex-1 py-4 space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                  {loadingMessages ? (
+                    <div className="py-12 text-center text-xs text-stone-400">
+                      Carregando histórico da equipe...
+                    </div>
+                  ) : discussionMessages.length === 0 ? (
+                    <div className="py-12 text-center border-2 border-dashed border-stone-200 dark:border-slate-700/70 rounded-2xl">
+                      <p className="text-xs text-stone-500 dark:text-stone-400">
+                        Nenhuma mensagem ainda. Comece registrando o contexto ou a instrução de ajuste abaixo.
+                      </p>
+                    </div>
+                  ) : (
+                    discussionMessages.map((msg) => {
+                      const isAgent = msg.message_type === 'agent_update' || msg.author_role === 'agent';
+                      const isDecision = msg.message_type === 'decision_note';
+
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
+                            isAgent
+                              ? 'bg-indigo-500/10 border-indigo-500/30 text-stone-800 dark:text-stone-100'
+                              : isDecision
+                              ? 'bg-amber-500/10 border-amber-500/40 text-stone-900 dark:text-stone-100'
+                              : 'bg-stone-50 dark:bg-slate-900/70 border-stone-200/80 dark:border-slate-700 text-stone-800 dark:text-stone-200'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              {isAgent ? (
+                                <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                                  <Bot className="w-3.5 h-3.5" />
+                                </span>
+                              ) : (
+                                <span className="w-6 h-6 rounded-full bg-teal-700/15 text-teal-800 dark:text-teal-300 font-bold text-[11px] flex items-center justify-center shrink-0">
+                                  {(msg.author_name || 'A').charAt(0).toUpperCase()}
+                                </span>
+                              )}
+                              <span className="font-semibold text-stone-900 dark:text-stone-100">
+                                {msg.author_name}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-200/70 dark:bg-slate-800 text-stone-600 dark:text-stone-300">
+                                {isAgent ? 'Sistema / Agente' : msg.author_role === 'master' ? 'Master' : 'Equipe Admin'}
+                              </span>
+                              {isDecision && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-slate-950 flex items-center gap-1">
+                                  <Pin className="w-2.5 h-2.5" /> Decisão da Equipe
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-stone-400">
+                              {new Date(msg.created_at).toLocaleString('pt-BR')}
+                            </span>
+                          </div>
+
+                          <p className="text-xs sm:text-[13px] leading-relaxed whitespace-pre-wrap pl-8">
+                            {msg.content}
+                          </p>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Composer de Nova Mensagem */}
+                <form onSubmit={handleSendMessage} className="pt-3 border-t border-stone-100 dark:border-slate-700 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setNewMessageType('comment')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
+                          newMessageType === 'comment'
+                            ? 'bg-teal-700 text-white border-teal-700'
+                            : 'bg-stone-50 dark:bg-slate-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-700'
+                        }`}
+                      >
+                        Comentário da Equipe
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewMessageType('decision_note')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition flex items-center gap-1 ${
+                          newMessageType === 'decision_note'
+                            ? 'bg-amber-500 text-slate-950 border-amber-500 font-semibold'
+                            : 'bg-stone-50 dark:bg-slate-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <Pin className="w-3 h-3" />
+                        <span>Marcar como Decisão Oficial</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    value={newMessageContent}
+                    onChange={(e) => setNewMessageContent(e.target.value)}
+                    placeholder="Escreva aqui ajustes, correções, regras de negócio ou decisões definidas pela equipe..."
+                    className="w-full px-3.5 py-2.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600 resize-y min-h-[78px]"
+                  />
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={sendingMessage || !newMessageContent.trim()}
+                      className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium shadow-sm transition flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{sendingMessage ? 'Enviando...' : 'Enviar Mensagem'}</span>
+                    </button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-16 px-6 space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center">
+                  <MessageSquare className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100">
+                  Sala de Conversa & Alinhamento da Equipe
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400 max-w-md leading-relaxed">
+                  Crie um tópico para a equipe debater melhorias ou correções na Plataforma ISAAC. Depois de definido, gere um resumo oficial para que o Agente Builder do Antigravity estude, apresente prós/contras e peça sua aprovação.
+                </p>
+                <button
+                  onClick={() => setIsNewDiscussionModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium shadow-sm transition flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Iniciar Primeira Conversa</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 5. VISÃO FILA DO BUILDER (ESTUDO TÉCNICO ANTIGRAVITY & HISTÓRICO) */}
+      {/* ========================================================================= */}
+      {viewMode === 'builder_queue' && (
+        <div className="space-y-4">
+          {/* Banner Explicativo do Fluxo */}
+          <div className="bg-gradient-to-r from-indigo-950/90 via-slate-900 to-slate-900 border border-indigo-500/30 rounded-3xl p-5 text-stone-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Bot className="w-5 h-5 text-amber-400" />
+                <h3 className="text-sm sm:text-base font-serif font-medium text-white">
+                  Fila Oficial do Agente Builder (Antigravity)
+                </h3>
+              </div>
+              <p className="text-xs text-stone-300 leading-relaxed max-w-3xl">
+                Fluxo governado: <strong>Conversa da Equipe</strong> → <strong>Resumo Oficial</strong> →{' '}
+                <strong>Estudo Técnico no Antigravity</strong> (sempre apresentando <em>lados positivos, negativos e grau de dificuldade</em>) →{' '}
+                <strong>Sua Aprovação</strong> → <strong>Implementação</strong>.
+              </p>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-black/40 border border-slate-700 text-[11px] text-amber-300 font-mono">
+                <Terminal className="w-3.5 h-3.5 shrink-0" />
+                <span>node backend/scripts/builderBacklogCli.mjs list</span>
+              </div>
+            </div>
+
+            <button
+              onClick={openCreateDirectiveModal}
+              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs shadow-sm transition flex items-center gap-1.5 shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nova Instrução Direta</span>
+            </button>
+          </div>
+
+          {/* Filtros de Status */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: `Todas (${directives.length})` },
+              { id: 'queued_for_agent', label: 'Na Fila do Agente' },
+              { id: 'agent_studying', label: 'Em Estudo / Aprovação' },
+              { id: 'implemented', label: 'Implementadas' },
+              { id: 'draft_review', label: 'Rascunhos' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                onClick={() => setDirectiveStatusFilter(pill.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                  directiveStatusFilter === pill.id
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white dark:bg-slate-800 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-700 hover:border-indigo-500/40'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Cards das Diretivas */}
+          <div className="space-y-4">
+            {filteredDirectives.map((dir) => {
+              const code = formatDirectiveCode(dir.directive_number);
+              const statusMeta = DIRECTIVE_STATUS_META[dir.status] || DIRECTIVE_STATUS_META.queued_for_agent;
+              const prioMeta = PRIORITY_BADGES[dir.priority] || PRIORITY_BADGES.medium;
+              const catMeta = DISCUSSION_CATEGORIES[dir.category] || DISCUSSION_CATEGORIES.adjustment;
+              const diffMeta = dir.difficulty_level ? DIFFICULTY_META[dir.difficulty_level] : null;
+              const hasStudy =
+                Boolean(dir.difficulty_level) ||
+                Boolean(dir.implementation_study) ||
+                (Array.isArray(dir.pros) && dir.pros.length > 0) ||
+                (Array.isArray(dir.cons) && dir.cons.length > 0);
+              const isCopied = copiedDirectiveId === dir.id;
+
+              return (
+                <div
+                  key={dir.id}
+                  className="bg-white dark:bg-slate-800/90 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm p-5 space-y-4"
+                >
+                  {/* Cabeçalho do Card */}
+                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 pb-3 border-b border-stone-100 dark:border-slate-700/70">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold bg-slate-900 text-amber-300 dark:bg-slate-950 border border-amber-500/30">
+                          {code}
+                        </span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${statusMeta.badge}`}>
+                          {statusMeta.label}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${prioMeta.bg}`}>
+                          Prioridade: {prioMeta.label}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${catMeta.color}`}>
+                          {catMeta.label}
+                        </span>
+                      </div>
+
+                      <h4 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100">
+                        {dir.title}
+                      </h4>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        Solicitado por <strong>{dir.created_by_name || 'Equipe'}</strong> em{' '}
+                        {new Date(dir.created_at).toLocaleString('pt-BR')}
+                        {dir.approved_by_name ? ` • Autorizado na fila por ${dir.approved_by_name}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPromptForAntigravity(dir)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-medium transition flex items-center gap-1.5"
+                      >
+                        {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{isCopied ? 'Copiado!' : 'Copiar Prompt p/ Antigravity'}</span>
+                      </button>
+
+                      {dir.discussion_id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedDiscussionId(dir.discussion_id);
+                            setViewMode('discussions');
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-slate-700 hover:bg-stone-200 dark:hover:bg-slate-600 text-stone-700 dark:text-stone-200 text-xs font-medium transition flex items-center gap-1"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Ver Conversa</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openEditDirectiveModal(dir)}
+                        className="p-2 rounded-xl bg-stone-100 dark:bg-slate-700 hover:bg-stone-200 dark:hover:bg-slate-600 text-stone-600 dark:text-stone-200 transition"
+                        title="Editar / Alterar Status"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDirective(dir)}
+                        className="p-2 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                        title="Excluir Diretiva"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Resumo e Instruções */}
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 block mb-1">
+                        Resumo Decidido pela Equipe
+                      </span>
+                      <p className="text-stone-800 dark:text-stone-200 leading-relaxed whitespace-pre-wrap">
+                        {dir.team_summary}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {Array.isArray(dir.technical_instructions) && dir.technical_instructions.length > 0 && (
+                        <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200/70 dark:border-slate-700/70 space-y-1.5">
+                          <span className="text-[11px] font-semibold text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
+                            <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                            Instruções para o Builder
+                          </span>
+                          <ul className="list-disc pl-4 space-y-1 text-stone-600 dark:text-stone-300">
+                            {dir.technical_instructions.map((item, i) => (
+                              <li key={i}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {Array.isArray(dir.acceptance_criteria) && dir.acceptance_criteria.length > 0 && (
+                        <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200/70 dark:border-slate-700/70 space-y-1.5">
+                          <span className="text-[11px] font-semibold text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            Critérios de Aceite
+                          </span>
+                          <ul className="list-disc pl-4 space-y-1 text-stone-600 dark:text-stone-300">
+                            {dir.acceptance_criteria.map((item, i) => (
+                              <li key={i}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    {Array.isArray(dir.affected_areas) && dir.affected_areas.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-stone-500 dark:text-stone-400 mr-1">Áreas impactadas:</span>
+                        {dir.affected_areas.map((area, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-stone-100 dark:bg-slate-700 text-stone-700 dark:text-stone-200"
+                          >
+                            {area}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Box do Estudo Técnico do Agente Antigravity */}
+                  {hasStudy ? (
+                    <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-indigo-800 dark:text-indigo-200 flex items-center gap-1.5">
+                          <Bot className="w-4 h-4" />
+                          Estudo Técnico do Agente Builder (Antigravity)
+                        </span>
+                        {diffMeta && (
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${diffMeta.badge}`}>
+                            Grau de Dificuldade: {diffMeta.label}
+                          </span>
+                        )}
+                      </div>
+
+                      {dir.implementation_study && (
+                        <p className="text-stone-800 dark:text-stone-200 leading-relaxed whitespace-pre-wrap">
+                          {dir.implementation_study}
+                        </p>
+                      )}
+
+                      {((dir.pros || []).length > 0 || (dir.cons || []).length > 0) && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {(dir.pros || []).length > 0 && (
+                            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                                <ThumbsUp className="w-3.5 h-3.5" /> Pontos Positivos
+                              </span>
+                              <ul className="list-disc pl-4 space-y-0.5 text-stone-700 dark:text-stone-200">
+                                {dir.pros.map((p, idx) => (
+                                  <li key={idx}>{p}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {(dir.cons || []).length > 0 && (
+                            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1">
+                              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1">
+                                <ThumbsDown className="w-3.5 h-3.5" /> Pontos Negativos / Riscos
+                              </span>
+                              <ul className="list-disc pl-4 space-y-0.5 text-stone-700 dark:text-stone-200">
+                                {dir.cons.map((c, idx) => (
+                                  <li key={idx}>{c}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {dir.delivery_notes && (
+                        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-900 dark:text-emerald-200">
+                          <strong>Notas de Entrega:</strong> {dir.delivery_notes}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    dir.status === 'queued_for_agent' && (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                          <Clock className="w-4 h-4 shrink-0" />
+                          Aguardando leitura pelo Agente Builder no Antigravity para estudo de prós, contras, dificuldade e pedido de aprovação.
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+              );
+            })}
+
+            {filteredDirectives.length === 0 && (
+              <div className="py-12 text-center bg-white dark:bg-slate-800/70 border-2 border-dashed border-stone-200 dark:border-slate-700 rounded-3xl space-y-2 px-4">
+                <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+                  Nenhuma diretiva encontrada neste filtro da Fila do Builder.
+                </p>
+                <p className="text-[11px] text-stone-400">
+                  Abra uma conversa na aba <strong>Sala da Equipe (Chat)</strong> e clique em{' '}
+                  <strong>Gerar Resumo p/ Agente Builder</strong> ou crie uma instrução direta acima.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* MODAL: CRIAR / EDITAR ATIVIDADE */}
       {/* ========================================================================= */}
       {isTaskModalOpen && (
@@ -1238,6 +2237,7 @@ export default function AdminProjectPlanning({ currentUser }) {
       )}
 
       {/* ========================================================================= */}
+
       {/* MODAL: CRIAR / EDITAR ETAPA (MILESTONE) */}
       {/* ========================================================================= */}
       {isMilestoneModalOpen && (
@@ -1330,6 +2330,7 @@ export default function AdminProjectPlanning({ currentUser }) {
       )}
 
       {/* ========================================================================= */}
+
       {/* MODAL: GESTÃO DE MEMBROS DA EQUIPE */}
       {/* ========================================================================= */}
       {isMembersModalOpen && (
@@ -1463,6 +2464,7 @@ export default function AdminProjectPlanning({ currentUser }) {
       )}
 
       {/* ========================================================================= */}
+
       {/* MODAL: HISTÓRICO DE DISPAROS DE E-MAILS (LOG) */}
       {/* ========================================================================= */}
       {isNotifLogModalOpen && (
@@ -1541,6 +2543,421 @@ export default function AdminProjectPlanning({ currentUser }) {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: NOVA CONVERSA / TÓPICO DA EQUIPE */}
+      {/* ========================================================================= */}
+      {isNewDiscussionModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                <h3 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100">
+                  Nova Conversa da Equipe
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsNewDiscussionModalOpen(false)}
+                className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateDiscussion} className="space-y-4 text-xs sm:text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Título do Tópico *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newDiscussionForm.title}
+                  onChange={(e) => setNewDiscussionForm({ ...newDiscussionForm, title: e.target.value })}
+                  placeholder="Ex: Melhorar fluxo de boas-vindas no WhatsApp e Web"
+                  className="w-full px-3.5 py-2.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Categoria
+                </label>
+                <select
+                  value={newDiscussionForm.category}
+                  onChange={(e) => setNewDiscussionForm({ ...newDiscussionForm, category: e.target.value })}
+                  className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                >
+                  {Object.entries(DISCUSSION_CATEGORIES).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Vincular a Etapa (Opcional)
+                  </label>
+                  <select
+                    value={newDiscussionForm.linked_milestone_id}
+                    onChange={(e) =>
+                      setNewDiscussionForm({ ...newDiscussionForm, linked_milestone_id: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                  >
+                    <option value="">Sem Etapa</option>
+                    {milestones.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Vincular a Atividade (Opcional)
+                  </label>
+                  <select
+                    value={newDiscussionForm.linked_task_id}
+                    onChange={(e) =>
+                      setNewDiscussionForm({ ...newDiscussionForm, linked_task_id: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                  >
+                    <option value="">Sem Atividade Kanban</option>
+                    {tasks.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Mensagem Inicial (Opcional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={newDiscussionForm.initial_message}
+                  onChange={(e) =>
+                    setNewDiscussionForm({ ...newDiscussionForm, initial_message: e.target.value })
+                  }
+                  placeholder="Descreva o contexto inicial, problema observado ou ideia de melhoria..."
+                  className="w-full px-3.5 py-2.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600 resize-y"
+                />
+              </div>
+
+              <div className="pt-3 flex items-center justify-end gap-2 border-t border-stone-100 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setIsNewDiscussionModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingDiscussion}
+                  className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium shadow-sm transition disabled:opacity-50"
+                >
+                  {creatingDiscussion ? 'Criando...' : 'Abrir Tópico'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: GERAR RESUMO OFICIAL PARA O AGENTE BUILDER (SÍNTESE IA) */}
+      {/* ========================================================================= */}
+      {isGenerateDirectiveModalOpen && activeDiscussion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-amber-500" />
+                <h3 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100">
+                  Gerar Resumo p/ Agente Builder
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsGenerateDirectiveModalOpen(false)}
+                className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-stone-700 dark:text-stone-200 space-y-1">
+              <p className="font-semibold">Tópico: {activeDiscussion.title}</p>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                A IA vai ler as {discussionMessages.length} mensagem(ns) da equipe e gerar uma Especificação Técnica estruturada. O Agente no Antigravity estudará prós, contras e dificuldade e pedirá aprovação antes de alterar o código.
+              </p>
+            </div>
+
+            <form onSubmit={handleGenerateDirective} className="space-y-4 text-xs sm:text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Prioridade para o Desenvolvimento
+                </label>
+                <select
+                  value={generateDirectiveForm.priority}
+                  onChange={(e) =>
+                    setGenerateDirectiveForm({ ...generateDirectiveForm, priority: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                >
+                  <option value="low">Baixa</option>
+                  <option value="medium">Média</option>
+                  <option value="high">Alta</option>
+                  <option value="critical">Crítica (Urgente)</option>
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <label className="flex items-center gap-2.5 text-xs text-stone-700 dark:text-stone-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={generateDirectiveForm.autoQueue}
+                    onChange={(e) =>
+                      setGenerateDirectiveForm({ ...generateDirectiveForm, autoQueue: e.target.checked })
+                    }
+                    className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <span>Enviar imediatamente para a Fila Oficial do Agente Builder (desmarque para salvar como rascunho)</span>
+                </label>
+
+                {!activeDiscussion.linked_task_id && (
+                  <label className="flex items-center gap-2.5 text-xs text-stone-700 dark:text-stone-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={generateDirectiveForm.createKanbanTask}
+                      onChange={(e) =>
+                        setGenerateDirectiveForm({
+                          ...generateDirectiveForm,
+                          createKanbanTask: e.target.checked,
+                        })
+                      }
+                      className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span>Criar e vincular também uma atividade automática no Quadro Kanban</span>
+                  </label>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Observações Finais / Diretriz Adicional (Opcional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={generateDirectiveForm.customNotes}
+                  onChange={(e) =>
+                    setGenerateDirectiveForm({ ...generateDirectiveForm, customNotes: e.target.value })
+                  }
+                  placeholder="Algo específico que o agente deva observar ao estudar esta mudança..."
+                  className="w-full px-3.5 py-2.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600 resize-y"
+                />
+              </div>
+
+              <div className="pt-3 flex items-center justify-end gap-2 border-t border-stone-100 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setIsGenerateDirectiveModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={generatingDirective}
+                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold shadow-sm transition flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{generatingDirective ? 'Sintetizando com IA...' : 'Gerar Resumo Oficial'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: CRIAR / EDITAR DIRETIVA DIRETA NA FILA DO BUILDER */}
+      {/* ========================================================================= */}
+      {isDirectiveModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-xl bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <Bot className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100">
+                  {editingDirective
+                    ? `Editar Diretiva ${formatDirectiveCode(editingDirective.directive_number)}`
+                    : 'Nova Instrução Direta p/ Agente Builder'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsDirectiveModalOpen(false)}
+                className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveDirectiveModal} className="space-y-3.5 text-xs sm:text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Título da Demanda *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={directiveForm.title}
+                  onChange={(e) => setDirectiveForm({ ...directiveForm, title: e.target.value })}
+                  placeholder="Ex: Ajustar relatório financeiro Asaas"
+                  className="w-full px-3.5 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Categoria
+                  </label>
+                  <select
+                    value={directiveForm.category}
+                    onChange={(e) => setDirectiveForm({ ...directiveForm, category: e.target.value })}
+                    className="w-full px-2.5 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-900 dark:text-stone-100 focus:outline-none"
+                  >
+                    <option value="adjustment">Ajuste no ISAAC</option>
+                    <option value="bugfix">Correção de Bug</option>
+                    <option value="new_feature">Nova Funcionalidade</option>
+                    <option value="ux_design">UX / Layout</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Prioridade
+                  </label>
+                  <select
+                    value={directiveForm.priority}
+                    onChange={(e) => setDirectiveForm({ ...directiveForm, priority: e.target.value })}
+                    className="w-full px-2.5 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-900 dark:text-stone-100 focus:outline-none"
+                  >
+                    <option value="low">Baixa</option>
+                    <option value="medium">Média</option>
+                    <option value="high">Alta</option>
+                    <option value="critical">Crítica</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Status na Fila
+                  </label>
+                  <select
+                    value={directiveForm.status}
+                    onChange={(e) => setDirectiveForm({ ...directiveForm, status: e.target.value })}
+                    className="w-full px-2.5 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-900 dark:text-stone-100 focus:outline-none"
+                  >
+                    {Object.entries(DIRECTIVE_STATUS_META).map(([key, meta]) => (
+                      <option key={key} value={key}>
+                        {meta.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Resumo Definido pela Equipe *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={directiveForm.team_summary}
+                  onChange={(e) => setDirectiveForm({ ...directiveForm, team_summary: e.target.value })}
+                  placeholder="Explique objetivamente o que precisa ser ajustado ou construído na Plataforma ISAAC..."
+                  className="w-full px-3.5 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none resize-y"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Instruções Técnicas (1 por linha)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={directiveForm.technical_instructions}
+                    onChange={(e) =>
+                      setDirectiveForm({ ...directiveForm, technical_instructions: e.target.value })
+                    }
+                    placeholder="Ex: Adicionar coluna X&#10;Validar no mobile"
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-900 dark:text-stone-100 focus:outline-none resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Critérios de Aceite (1 por linha)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={directiveForm.acceptance_criteria}
+                    onChange={(e) =>
+                      setDirectiveForm({ ...directiveForm, acceptance_criteria: e.target.value })
+                    }
+                    placeholder="Ex: Funcionar em 360px sem rolagem horizontal"
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-900 dark:text-stone-100 focus:outline-none resize-y"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  Áreas Impactadas (separadas por vírgula)
+                </label>
+                <input
+                  type="text"
+                  value={directiveForm.affected_areas}
+                  onChange={(e) => setDirectiveForm({ ...directiveForm, affected_areas: e.target.value })}
+                  placeholder="Ex: Super Admin, Chat Isaac, Banco Supabase"
+                  className="w-full px-3.5 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-900 dark:text-stone-100 focus:outline-none"
+                />
+              </div>
+
+              <div className="pt-3 flex items-center justify-end gap-2 border-t border-stone-100 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setIsDirectiveModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDirective}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-sm transition disabled:opacity-50"
+                >
+                  {savingDirective ? 'Salvando...' : editingDirective ? 'Salvar Alterações' : 'Enviar para Fila'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

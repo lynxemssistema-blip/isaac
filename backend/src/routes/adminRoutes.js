@@ -17,6 +17,7 @@ import {
   updateUserStatus,
   updateUserPlan,
   updateUserWhatsappAccess,
+  deleteAdminUser,
   getAdminSubscriptions,
   approveSubscription,
   getAdminFeedbacks,
@@ -65,6 +66,18 @@ import {
   updateAdminAiEngineConfig,
   testAdminAiEngine,
 } from '../controllers/adminController.js';
+import {
+  getProjectDiscussions,
+  createProjectDiscussion,
+  deleteProjectDiscussion,
+  getProjectDiscussionMessages,
+  createProjectDiscussionMessage,
+  generateDirectiveFromDiscussion,
+  getProjectBuilderDirectives,
+  createProjectBuilderDirective,
+  updateProjectBuilderDirective,
+  deleteProjectBuilderDirective,
+} from '../services/projectBuilderBridgeService.js';
 import { requireAuth, requireAdmin, requireSelfOrAdmin } from '../middlewares/authMiddleware.js';
 
 const router = Router();
@@ -81,6 +94,7 @@ router.post('/admin/users/role', updateUserRole);
 router.post('/admin/users/status', updateUserStatus);
 router.post('/admin/users/plan', updateUserPlan);
 router.post('/admin/users/whatsapp-access', updateUserWhatsappAccess);
+router.delete('/admin/users/:id', deleteAdminUser);
 router.get('/admin/memories', getAdminMemories);
 router.get('/admin/agents', getAdminAgents);
 router.post('/admin/agents', createAdminAgent);
@@ -152,6 +166,19 @@ router.delete('/admin/project/tasks/:id', deleteProjectTask);
 router.post('/admin/project/tasks/:id/notify', notifyTaskReminder);
 router.post('/admin/project/check-reminders', runProjectRemindersCheck);
 router.get('/admin/project/notifications-log', getProjectNotificationsLog);
+
+// Discussões da Equipe & Fila Oficial do Agente Builder (Antigravity)
+router.get('/admin/project/discussions', getProjectDiscussions);
+router.post('/admin/project/discussions', createProjectDiscussion);
+router.delete('/admin/project/discussions/:id', deleteProjectDiscussion);
+router.get('/admin/project/discussions/:id/messages', getProjectDiscussionMessages);
+router.post('/admin/project/discussions/:id/messages', createProjectDiscussionMessage);
+router.post('/admin/project/discussions/:id/generate-directive', generateDirectiveFromDiscussion);
+
+router.get('/admin/project/builder-directives', getProjectBuilderDirectives);
+router.post('/admin/project/builder-directives', createProjectBuilderDirective);
+router.put('/admin/project/builder-directives/:id', updateProjectBuilderDirective);
+router.delete('/admin/project/builder-directives/:id', deleteProjectBuilderDirective);
 
 // Parâmetros Globais e Avançados do Sistema (Superadmin)
 router.get('/system/settings', getSystemSettings);

@@ -41,6 +41,10 @@ import {
   Phone,
   CreditCard,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
+  ChevronDown,
 } from 'lucide-react';
 import {
   fetchAdminMetrics,
@@ -52,6 +56,7 @@ import {
   deleteAgent,
   updateUserStatus,
   updateUserWhatsappAccess,
+  deleteAdminUserApi,
   fetchAdminFeedbacks,
   fetchAdminCreator,
   updateAdminCreator,
@@ -96,6 +101,14 @@ export default function AdminDashboard({ currentUser }) {
   const [savingInscription, setSavingInscription] = useState(false);
   const [whatsappAccessModalUser, setWhatsappAccessModalUser] = useState(null);
   const [savingWhatsappAccess, setSavingWhatsappAccess] = useState(false);
+  const [deletingUserTarget, setDeletingUserTarget] = useState(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('isaac_admin_sidebar_collapsed') === 'true';
+  });
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [memoryFilter, setMemoryFilter] = useState('all');
   const [feedbackMsg, setFeedbackMsg] = useState('');
 
@@ -526,9 +539,202 @@ export default function AdminDashboard({ currentUser }) {
     return m.category === memoryFilter;
   });
 
+  const toggleSidebarCollapsed = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('isaac_admin_sidebar_collapsed', String(next));
+      } catch {
+        // ignora erro de storage
+      }
+      return next;
+    });
+  };
+
+  const canDeleteUserRow = (u) => {
+    if (!u) return false;
+    if (u.is_inscription) return true;
+    const normalizedEmail = String(u.email || '').trim().toLowerCase();
+    if (normalizedEmail === 'edsonmanoel2012@gmail.com') return false;
+    if (currentUser?.id && String(u.id) === String(currentUser.id)) return false;
+    if (u.role === 'master' && !isSuperAdmin) return false;
+    return true;
+  };
+
+  const handleOpenDeleteUserModal = (u) => {
+    if (!canDeleteUserRow(u)) return;
+    setDeletingUserTarget(u);
+  };
+
+  const handleConfirmDeleteUser = async () => {
+    if (!deletingUserTarget) return;
+    setIsDeletingUser(true);
+    try {
+      const target = deletingUserTarget;
+      if (target.is_inscription) {
+        await deleteAdminInscriptionApi(target.id);
+        setFeedbackMsg(`Ficha de "${target.full_name || target.email || target.phone}" excluída com sucesso!`);
+      } else {
+        const res = await deleteAdminUserApi(target.id);
+        setFeedbackMsg(
+          res?.message || `Usuário "${target.full_name || target.email}" excluído permanentemente!`
+        );
+      }
+      setDeletingUserTarget(null);
+      setTimeout(() => setFeedbackMsg(''), 4000);
+      loadAllData();
+    } catch (err) {
+      alert('Erro ao excluir cadastro: ' + (err.message || 'Falha inesperada.'));
+    } finally {
+      setIsDeletingUser(false);
+    }
+  };
+
+  const adminMenuSections = [
+    {
+      id: 'people',
+      title: 'Pessoas & Atendimento',
+      items: [
+        {
+          id: 'users',
+          label: 'Usuários & Acessos',
+          icon: Users,
+          badge: users.length,
+        },
+        {
+          id: 'feedbacks',
+          label: 'Chamados & Suporte',
+          icon: MessageSquare,
+          badge: feedbacks.length,
+        },
+        {
+          id: 'pdf_campaigns',
+          label: 'Links & PDFs de Cadastro',
+          icon: FileText,
+        },
+      ],
+    },
+    {
+      id: 'whatsapp_comm',
+      title: 'WhatsApp & Comunicação',
+      items: [
+        {
+          id: 'whatsapp_contacts',
+          label: 'Contatos WhatsApp & Envios',
+          icon: Phone,
+          tone: 'emerald',
+        },
+        {
+          id: 'groups',
+          label: 'Grupos & Disparos',
+          icon: Users,
+        },
+        {
+          id: 'broadcast',
+          label: 'Comunicação & E-mails',
+          icon: Mail,
+        },
+      ],
+    },
+    {
+      id: 'intelligence',
+      title: 'Inteligência & Conteúdo',
+      items: [
+        {
+          id: 'agents',
+          label: 'Mentores & Estudos',
+          icon: Sliders,
+          badge: agents.length,
+        },
+        {
+          id: 'guided',
+          label: 'Conversas Direcionadas',
+          icon: Compass,
+        },
+        {
+          id: 'memories',
+          label: 'Lembranças RAG',
+          icon: Bookmark,
+          badge: memories.length,
+        },
+        {
+          id: 'creative_troubles',
+          label: 'Incômodo Criativo',
+          icon: Lightbulb,
+        },
+      ],
+    },
+    {
+      id: 'finance_ops',
+      title: 'Financeiro & Operação',
+      items: [
+        {
+          id: 'asaas_billing',
+          label: 'Planos & Pagamentos Asaas',
+          icon: CreditCard,
+          tone: 'emerald',
+        },
+        {
+          id: 'project',
+          label: 'Gestão do Projeto',
+          icon: Calendar,
+        },
+        {
+          id: 'creator',
+          label: 'Idealizador do ISAAC',
+          icon: Award,
+        },
+      ],
+    },
+    {
+      id: 'system_help',
+      title: 'Sistema & Ajuda',
+      items: [
+        ...(isSuperAdmin
+          ? [
+              {
+                id: 'advanced_params',
+                label: 'Parâmetros Avançados',
+                icon: SlidersHorizontal,
+                tone: 'amber',
+              },
+            ]
+          : []),
+        {
+          id: 'help',
+          label: 'Manual do Admin',
+          icon: HelpCircle,
+        },
+      ],
+    },
+  ];
+
+  const filteredMenuSections = adminMenuSections
+    .map((section) => {
+      if (!sidebarSearch.trim()) return section;
+      const q = sidebarSearch.trim().toLowerCase();
+      return {
+        ...section,
+        items: section.items.filter(
+          (item) =>
+            item.label.toLowerCase().includes(q) ||
+            section.title.toLowerCase().includes(q)
+        ),
+      };
+    })
+    .filter((section) => section.items.length > 0);
+
+  const allMenuItems = adminMenuSections.flatMap((s) => s.items);
+  const activeMenuItem = allMenuItems.find((i) => i.id === activeTab) || allMenuItems[0];
+
+  const handleSelectMenuTab = (tabId) => {
+    setActiveTab(tabId);
+    setIsMobileMenuOpen(false);
+  };
+
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 p-3.5 sm:p-8 font-sans transition-colors duration-300">
-      <div className="max-w-7xl mx-auto space-y-6 sm:space-y-8">
+    <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-300">
+      <div className="max-w-[1520px] mx-auto space-y-5 sm:space-y-6">
         {/* CABEÇALHO DO PAINEL */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 sm:pb-6 border-b border-stone-200/80 dark:border-slate-800">
           <div>
@@ -601,247 +807,246 @@ export default function AdminDashboard({ currentUser }) {
           </div>
         )}
 
-        {/* CARTÕES DE MÉTRICAS */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-          <div className="p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-800/80 border border-stone-200/80 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 dark:text-stone-400 mb-1.5 sm:mb-2">
-              <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Usuários</span>
-              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-700 dark:text-teal-400" />
-            </div>
-            <span className="text-xl sm:text-3xl font-serif font-medium text-stone-900 dark:text-stone-50">
-              {metrics?.totalUsers ?? '...'}
-            </span>
-            <span className="block text-[10px] sm:text-[11px] text-stone-400 dark:text-stone-500 mt-0.5 sm:mt-1">
-              Cadastros registrados
-            </span>
-          </div>
-
-          <div className="p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-800/80 border border-stone-200/80 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 dark:text-stone-400 mb-1.5 sm:mb-2">
-              <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Mentores & Estudos</span>
-              <Sliders className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-700 dark:text-amber-400" />
-            </div>
-            <span className="text-xl sm:text-3xl font-serif font-medium text-amber-800 dark:text-amber-300">
-              {agents.length}
-            </span>
-            <span className="block text-[10px] sm:text-[11px] text-stone-400 dark:text-stone-500 mt-0.5 sm:mt-1">
-              Especialistas cadastrados
-            </span>
-          </div>
-
-          <div className="p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-800/80 border border-stone-200/80 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 dark:text-stone-400 mb-1.5 sm:mb-2">
-              <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Lembranças RAG</span>
-              <Bookmark className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-700 dark:text-teal-400" />
-            </div>
-            <span className="text-xl sm:text-3xl font-serif font-medium text-stone-900 dark:text-stone-50">
-              {memories.length}
-            </span>
-            <span className="block text-[10px] sm:text-[11px] text-stone-400 dark:text-stone-500 mt-0.5 sm:mt-1">
-              Memórias ativas de longo prazo
-            </span>
-          </div>
-
-          <div className="p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-800/80 border border-stone-200/80 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 dark:text-stone-400 mb-1.5 sm:mb-2">
-              <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Chamados Lynx</span>
-              <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-700 dark:text-teal-400" />
-            </div>
-            <span className="text-xl sm:text-3xl font-serif font-medium text-teal-800 dark:text-teal-300">
-              {feedbacks.length}
-            </span>
-            <span className="block text-[10px] sm:text-[11px] text-stone-400 dark:text-stone-500 mt-0.5 sm:mt-1">
-              Sugestões / Reclamações
-            </span>
-          </div>
-        </div>
-
-        {/* NAVEGAÇÃO DE ABAS COM QUEBRA DE LINHA RESPONSIVA */}
-        <div className="w-full">
-          <div className="flex flex-wrap items-center p-1.5 rounded-2xl bg-stone-200/60 dark:bg-slate-800/60 border border-stone-300/50 dark:border-slate-700/50 text-xs font-medium gap-1.5 w-full">
+        {/* ESTRUTURA PRINCIPAL: MENU VERTICAL LATERAL INTELIGENTE + ÁREA DE CONTEÚDO */}
+        <div className="flex flex-col lg:flex-row items-start gap-5 lg:gap-6">
+          {/* SELETOR VERTICAL COMPACTO PARA CELULAR E TABLET (< lg) */}
+          <div className="w-full lg:hidden space-y-2.5">
             <button
-              onClick={() => setActiveTab('users')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'users'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
+              type="button"
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+              className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-slate-800/90 border border-stone-200/80 dark:border-slate-700 shadow-sm flex items-center justify-between gap-3 text-left"
             >
-              <Users className="w-3.5 h-3.5" />
-              Usuários & Acessos ({users.length})
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-teal-700/15 dark:bg-teal-500/20 text-teal-800 dark:text-teal-300 flex items-center justify-center shrink-0">
+                  {activeMenuItem?.icon ? (
+                    <activeMenuItem.icon className="w-4 h-4" />
+                  ) : (
+                    <Menu className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                    Módulo Selecionado
+                  </span>
+                  <span className="block text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    {activeMenuItem?.label || 'Usuários & Acessos'}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 shrink-0">
+                <span>Menu</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    isMobileMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </div>
             </button>
 
-            <button
-              onClick={() => setActiveTab('feedbacks')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'feedbacks'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              Chamados & Suporte ({feedbacks.length})
-            </button>
+            {isMobileMenuOpen && (
+              <div className="p-3 rounded-3xl bg-white dark:bg-slate-800/95 border border-stone-200/80 dark:border-slate-700 shadow-xl space-y-3.5 animate-fadeIn">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-stone-400" />
+                  <input
+                    type="text"
+                    value={sidebarSearch}
+                    onChange={(e) => setSidebarSearch(e.target.value)}
+                    placeholder="Buscar módulo..."
+                    className="w-full pl-8.5 pr-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 placeholder-stone-400 outline-none focus:border-teal-700"
+                  />
+                </div>
 
-            <button
-              onClick={() => setActiveTab('creator')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'creator'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Award className="w-3.5 h-3.5" />
-              Idealizador do ISAAC
-            </button>
-
-            <button
-              onClick={() => setActiveTab('pdf_campaigns')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'pdf_campaigns'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Links &amp; PDFs de Cadastro</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('broadcast')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'broadcast'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Mail className="w-3.5 h-3.5" />
-              Comunicação & E-mails
-            </button>
-
-            <button
-              onClick={() => setActiveTab('memories')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'memories'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Bookmark className="w-3.5 h-3.5" />
-              Lembranças ({memories.length})
-            </button>
-
-            <button
-              onClick={() => setActiveTab('agents')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'agents'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              Mentores & Estudos
-            </button>
-
-            <button
-              onClick={() => setActiveTab('guided')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'guided'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-              Conversas Direcionadas
-            </button>
-
-            <button
-              onClick={() => setActiveTab('groups')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'groups'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              Grupos & Disparos
-            </button>
-
-            <button
-              onClick={() => setActiveTab('whatsapp_contacts')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'whatsapp_contacts'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30'
-              }`}
-            >
-              <Phone className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-              <span className="font-semibold">Contatos WhatsApp & Envios</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('project')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'project'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5 text-teal-400" />
-              <span>Gestão do Projeto</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('creative_troubles')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'creative_troubles'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5 text-amber-400" />
-              <span>Incômodo Criativo (Diagnósticos)</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('help')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'help'
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Manual</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('asaas_billing')}
-              className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                activeTab === 'asaas_billing'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-              <span className="font-semibold">Planos & Pagamentos Asaas</span>
-            </button>
-
-            {isSuperAdmin && (
-              <button
-                onClick={() => setActiveTab('advanced_params')}
-                className={`px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${
-                  activeTab === 'advanced_params'
-                    ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
-                    : 'text-amber-800 dark:text-amber-300 hover:text-amber-950 dark:hover:text-amber-100 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30'
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-                <span className="font-semibold">Parâmetros Avançados</span>
-              </button>
+                <div className="space-y-3 max-h-[62dvh] overflow-y-auto pr-1">
+                  {filteredMenuSections.map((section) => (
+                    <div key={section.id} className="space-y-1">
+                      <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                        {section.title}
+                      </div>
+                      {section.items.map((item) => {
+                        const IconComp = item.icon;
+                        const isItemActive = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleSelectMenuTab(item.id)}
+                            className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium transition flex items-center justify-between gap-2 text-left ${
+                              isItemActive
+                                ? item.tone === 'emerald'
+                                  ? 'bg-emerald-600 text-white shadow-sm'
+                                  : item.tone === 'amber'
+                                  ? 'bg-amber-600 text-white shadow-sm'
+                                  : 'bg-teal-700 text-white shadow-sm'
+                                : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-slate-700/70'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <IconComp
+                                className={`w-4 h-4 shrink-0 ${
+                                  isItemActive
+                                    ? 'text-current'
+                                    : item.tone === 'emerald'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : item.tone === 'amber'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-stone-400 dark:text-stone-400'
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            {item.badge !== undefined && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                  isItemActive
+                                    ? 'bg-black/20 text-current'
+                                    : 'bg-stone-100 dark:bg-slate-900 text-stone-600 dark:text-stone-300'
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
-        </div>
+
+          {/* MENU VERTICAL LATERAL INTELIGENTE (DESKTOP) */}
+          <aside
+            aria-label="Menu lateral do Painel Administrativo"
+            className={`hidden lg:flex flex-col shrink-0 sticky top-24 transition-all duration-200 rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700/80 shadow-sm ${
+              isSidebarCollapsed ? 'w-[74px] p-2.5' : 'w-[272px] p-3.5'
+            }`}
+          >
+            {/* Topo do Menu: Busca rápida + Botão Recolher/Expandir */}
+            <div className={`flex items-center ${isSidebarCollapsed ? 'justify-center' : 'justify-between gap-2'} mb-3`}>
+              {!isSidebarCollapsed && (
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-stone-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={sidebarSearch}
+                    onChange={(e) => setSidebarSearch(e.target.value)}
+                    placeholder="Filtrar módulos..."
+                    aria-label="Filtrar módulos do menu administrativo"
+                    className="w-full pl-8.5 pr-7 py-1.5 rounded-xl bg-stone-50 dark:bg-slate-900/90 border border-stone-200/80 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 placeholder-stone-400 outline-none focus:border-teal-700"
+                  />
+                  {sidebarSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarSearch('')}
+                      title="Limpar filtro"
+                      className="absolute right-2 top-2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleSidebarCollapsed}
+                title={isSidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+                aria-label={isSidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+                className="p-2 rounded-xl bg-stone-100/80 dark:bg-slate-900/80 hover:bg-stone-200/80 dark:hover:bg-slate-700 text-stone-600 dark:text-stone-300 transition shrink-0 cursor-pointer"
+              >
+                {isSidebarCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
+            {/* Grupos Organizados do Menu Vertical */}
+            <nav className="space-y-4 max-h-[calc(100dvh-165px)] overflow-y-auto no-scrollbar pr-0.5">
+              {filteredMenuSections.map((section, idx) => (
+                <div
+                  key={section.id}
+                  className={`${idx > 0 ? 'pt-3 border-t border-stone-200/60 dark:border-slate-700/60' : ''} space-y-1`}
+                >
+                  {!isSidebarCollapsed && (
+                    <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500 select-none">
+                      {section.title}
+                    </div>
+                  )}
+
+                  {section.items.map((item) => {
+                    const IconComp = item.icon;
+                    const isItemActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectMenuTab(item.id)}
+                        title={
+                          isSidebarCollapsed
+                            ? `${item.label}${item.badge !== undefined ? ` (${item.badge})` : ''}`
+                            : undefined
+                        }
+                        className={`w-full rounded-xl text-xs transition flex items-center cursor-pointer ${
+                          isSidebarCollapsed ? 'justify-center p-2.5 relative' : 'justify-between gap-2 px-3 py-2.5 text-left'
+                        } ${
+                          isItemActive
+                            ? item.tone === 'emerald'
+                              ? 'bg-emerald-600 text-white font-semibold shadow-sm'
+                              : item.tone === 'amber'
+                              ? 'bg-amber-600 text-white font-semibold shadow-sm'
+                              : 'bg-teal-700 text-white font-semibold shadow-sm'
+                            : item.tone === 'emerald'
+                            ? 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/15 font-medium'
+                            : item.tone === 'amber'
+                            ? 'text-amber-800 dark:text-amber-300 hover:bg-amber-500/15 font-medium'
+                            : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-slate-700/65 hover:text-stone-900 dark:hover:text-white font-medium'
+                        }`}
+                      >
+                        <span className={`flex items-center ${isSidebarCollapsed ? '' : 'gap-2.5 min-w-0'}`}>
+                          <IconComp
+                            className={`w-4 h-4 shrink-0 ${
+                              isItemActive
+                                ? 'text-current'
+                                : item.tone === 'emerald'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : item.tone === 'amber'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-stone-400 dark:text-stone-400'
+                            }`}
+                          />
+                          {!isSidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        </span>
+
+                        {!isSidebarCollapsed && item.badge !== undefined && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                              isItemActive
+                                ? 'bg-black/20 text-current'
+                                : 'bg-stone-100 dark:bg-slate-900 text-stone-600 dark:text-stone-300 border border-stone-200/70 dark:border-slate-700'
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+
+              {filteredMenuSections.length === 0 && !isSidebarCollapsed && (
+                <div className="py-6 text-center text-xs text-stone-400">
+                  Nenhum módulo encontrado para &ldquo;{sidebarSearch}&rdquo;.
+                </div>
+              )}
+            </nav>
+          </aside>
+
+          {/* ÁREA PRINCIPAL DE CONTEÚDO DO MÓDULO ATIVO */}
+          <div className="flex-1 min-w-0 w-full space-y-5">
 
         {/* ABA 1: GERENCIAR USUÁRIOS E CONTROLE DE ACESSO */}
         {activeTab === 'users' && (
@@ -1110,38 +1315,53 @@ export default function AdminDashboard({ currentUser }) {
                                 {isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
                                 <span>{isActive ? 'Inativar' : 'Ativar'}</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteInscription(u)}
-                                title="Excluir ficha de inscrição"
-                                className="p-1.5 rounded-xl bg-rose-100 dark:bg-rose-950/50 hover:bg-rose-200 text-rose-700 dark:text-rose-300 transition"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleUserStatus(u.id, isActive)}
-                              className={`px-3 py-1 rounded-xl text-xs font-semibold transition active:scale-95 flex items-center gap-1.5 ml-auto ${
-                                isActive
-                                  ? 'bg-rose-100 dark:bg-rose-950/50 hover:bg-rose-200 text-rose-800 dark:text-rose-300'
-                                  : 'bg-emerald-100 dark:bg-emerald-950/50 hover:bg-emerald-200 text-emerald-800 dark:text-emerald-300'
-                              }`}
-                            >
-                              {isActive ? (
-                                <>
-                                  <UserX className="w-3.5 h-3.5" />
-                                  <span>Bloquear Acesso</span>
-                                </>
-                              ) : (
-                                <>
-                                  <UserCheck className="w-3.5 h-3.5" />
-                                  <span>Liberar Acesso</span>
-                                </>
-                              )}
-                            </button>
-                          )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenDeleteUserModal(u)}
+                                  title="Excluir ficha de inscrição"
+                                  className="px-2.5 py-1 rounded-xl text-xs font-semibold bg-rose-100 dark:bg-rose-950/50 hover:bg-rose-200 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 transition flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Excluir</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleUserStatus(u.id, isActive)}
+                                  className={`px-3 py-1 rounded-xl text-xs font-semibold transition active:scale-95 flex items-center gap-1.5 cursor-pointer ${
+                                    isActive
+                                      ? 'bg-amber-100 dark:bg-amber-950/50 hover:bg-amber-200 text-amber-800 dark:text-amber-300'
+                                      : 'bg-emerald-100 dark:bg-emerald-950/50 hover:bg-emerald-200 text-emerald-800 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {isActive ? (
+                                    <>
+                                      <UserX className="w-3.5 h-3.5" />
+                                      <span>Bloquear Acesso</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <UserCheck className="w-3.5 h-3.5" />
+                                      <span>Liberar Acesso</span>
+                                    </>
+                                  )}
+                                </button>
+
+                                {canDeleteUserRow(u) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenDeleteUserModal(u)}
+                                    title="Excluir usuário permanentemente"
+                                    className="px-2.5 py-1 rounded-xl text-xs font-semibold bg-rose-100 dark:bg-rose-950/50 hover:bg-rose-200 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-800/60 transition active:scale-95 flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Excluir</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
                         </td>
                       </tr>
                     );
@@ -1872,6 +2092,83 @@ export default function AdminDashboard({ currentUser }) {
         {/* ABA 14: LINKS DE CADASTRO DIRETO & ENVIO AUTOMÁTICO DE PDFS */}
         {activeTab === 'pdf_campaigns' && (
           <AdminPdfCampaigns currentUser={currentUser} />
+        )}
+          </div>
+        </div>
+
+        {/* MODAL DE CONFIRMAÇÃO SEGURA PARA EXCLUIR USUÁRIO OU FICHA */}
+        {deletingUserTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4">
+              <div className="flex items-start justify-between border-b border-stone-100 dark:border-slate-800 pb-3 gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <Trash2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-serif font-bold text-base text-stone-900 dark:text-stone-50">
+                      {deletingUserTarget.is_inscription ? 'Excluir Ficha de Inscrição' : 'Excluir Conta de Usuário'}
+                    </h3>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                      Confirme os dados antes de remover permanentemente este cadastro.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isDeletingUser}
+                  onClick={() => setDeletingUserTarget(null)}
+                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-slate-800/70 border border-stone-200/80 dark:border-slate-700 text-xs space-y-1">
+                <div className="font-semibold text-stone-900 dark:text-stone-100">
+                  {deletingUserTarget.full_name || 'Sem nome'}
+                </div>
+                {deletingUserTarget.email && (
+                  <div className="text-stone-500 dark:text-stone-400 truncate">
+                    {deletingUserTarget.email}
+                  </div>
+                )}
+                {deletingUserTarget.phone && (
+                  <div className="text-stone-500 dark:text-stone-400">
+                    📱 {deletingUserTarget.phone}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-800/60 text-[11px] text-rose-800 dark:text-rose-300 leading-relaxed">
+                <strong>Atenção:</strong> esta ação é definitiva e removerá o acesso, sessões e dados vinculados a este usuário na Plataforma ISAAC.
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isDeletingUser}
+                  onClick={() => setDeletingUserTarget(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-slate-800 transition disabled:opacity-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingUser}
+                  onClick={handleConfirmDeleteUser}
+                  className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition disabled:opacity-50 cursor-pointer"
+                >
+                  {isDeletingUser ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isDeletingUser ? 'Excluindo...' : 'Excluir Permanentemente'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* MODAL PARA EDITAR FICHA DE INSCRIÇÃO (/inscricao) */}
