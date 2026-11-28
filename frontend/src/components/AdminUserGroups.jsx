@@ -39,6 +39,8 @@ import {
   sendAdminGroupBroadcast,
   fetchAdminGroupBroadcasts,
   uploadBroadcastAudio,
+  fetchAdminWhatsappOutreachTemplatesApi,
+  createAdminWhatsappCustomTemplateApi,
 } from '../services/adminApi';
 
 const PRESET_COLORS = [
@@ -116,6 +118,8 @@ export default function AdminUserGroups({ allUsers = [], currentUser }) {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
+  const [outreachTemplates, setOutreachTemplates] = useState(null);
+  const [savingAsCustomTpl, setSavingAsCustomTpl] = useState(false);
 
   // Áudio Player de Preview
   const [playingAudioUrl, setPlayingAudioUrl] = useState(null);
@@ -129,17 +133,42 @@ export default function AdminUserGroups({ allUsers = [], currentUser }) {
   const loadData = async () => {
     try {
       setRefreshing(true);
-      const [gList, bList] = await Promise.all([
+      const [gList, bList, tplRes] = await Promise.all([
         fetchAdminUserGroups(),
         fetchAdminGroupBroadcasts(),
+        fetchAdminWhatsappOutreachTemplatesApi().catch(() => null),
       ]);
       setGroups(gList || []);
       setBroadcasts(bList || []);
+      if (tplRes) setOutreachTemplates(tplRes);
     } catch (err) {
       console.error('Erro ao carregar dados de grupos:', err);
     } finally {
       setLoading(false);
       setRefreshing(false);
+    }
+  };
+
+  const handleSaveBroadcastAsCustomTemplate = async () => {
+    if (!broadcastTitle.trim() || !broadcastContent.trim()) {
+      alert('Preencha o título e o texto em conteúdo antes de salvar como mensagem personalizada.');
+      return;
+    }
+    try {
+      setSavingAsCustomTpl(true);
+      const res = await createAdminWhatsappCustomTemplateApi({
+        title: broadcastTitle.trim(),
+        sendWithImage: false,
+        bodyPt: broadcastContent.trim(),
+      });
+      if (res?.templates) setOutreachTemplates(res.templates);
+      showToast(
+        `Mensagem "${broadcastTitle.trim()}" salva! Agora você pode reutilizá-la tanto aqui em Grupos & Disparos quanto em Contatos WhatsApp.`
+      );
+    } catch (err) {
+      alert('Erro ao salvar nova mensagem: ' + err.message);
+    } finally {
+      setSavingAsCustomTpl(false);
     }
   };
 
@@ -794,7 +823,80 @@ export default function AdminUserGroups({ allUsers = [], currentUser }) {
                 >
                   Limpar para Escrever Livre
                 </button>
+                <button
+                  type="button"
+                  disabled={savingAsCustomTpl}
+                  onClick={handleSaveBroadcastAsCustomTemplate}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  title="Salvar o título e texto atuais para usar em futuros envios"
+                >
+                  {savingAsCustomTpl ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>Salvar Texto Atual como Nova MSG</span>
+                </button>
               </div>
+
+              {outreachTemplates && (
+                <div className="pt-2.5 border-t border-emerald-200/80 dark:border-emerald-800/50 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300">
+                    Mensagens Padrões &amp; Personalizadas do WhatsApp:
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      {
+                        key: 'default_pt_unreg',
+                        label: 'Convite Padrão (PT-BR)',
+                        title: 'Convite Plataforma ISAAC',
+                        content: outreachTemplates.effectiveUnregisteredTemplate,
+                      },
+                      {
+                        key: 'default_pt_reg',
+                        label: 'Planos Grátis & Pago (PT-BR)',
+                        title: 'Planos Plataforma ISAAC',
+                        content: outreachTemplates.effectiveRegisteredTemplate,
+                      },
+                      {
+                        key: 'default_en_unreg',
+                        label: 'Invite Default (EN-GB)',
+                        title: 'ISAAC Platform Invitation',
+                        content: outreachTemplates.effectiveIntlUnregisteredTemplate,
+                      },
+                      ...((outreachTemplates.customTemplates || []).map((tpl) => ({
+                        key: tpl.id,
+                        label: `✨ ${tpl.title}`,
+                        title: tpl.title,
+                        content: tpl.bodyPt,
+                        isCustom: true,
+                      }))),
+                    ].map((opt) => {
+                      const isPicked =
+                        broadcastTitle === opt.title && broadcastContent === opt.content;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setBroadcastTitle(opt.title);
+                            setBroadcastContent(opt.content || '');
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition border cursor-pointer ${
+                            isPicked
+                              ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                              : opt.isCustom
+                                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 hover:bg-amber-100'
+                                : 'bg-white dark:bg-stone-900 text-teal-800 dark:text-teal-300 border-teal-300 dark:border-teal-800 hover:bg-teal-50 dark:hover:bg-teal-950/60'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Título do Comunicado */}

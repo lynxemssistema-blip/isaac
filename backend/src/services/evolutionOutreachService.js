@@ -858,12 +858,28 @@ function normalizeOutreachPlatformTerms(rawText) {
     .replace(/Access\s+your\s+mentoring\s+space/gi, 'Access the platform');
 }
 
+function sanitizeCustomTemplatesList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter((item) => item && typeof item === 'object' && item.id && item.title)
+    .map((item) => ({
+      id: String(item.id).trim(),
+      title: String(item.title).trim().slice(0, 120),
+      sendWithImage: item.sendWithImage !== false,
+      imageUrl: String(item.imageUrl || '').trim(),
+      bodyPt: normalizeOutreachPlatformTerms(item.bodyPt || '').trim(),
+      bodyEn: normalizeOutreachPlatformTerms(item.bodyEn || '').trim(),
+      createdAt: item.createdAt || null,
+      updatedAt: item.updatedAt || null,
+    }));
+}
+
 export async function getSavedOutreachTemplates() {
   try {
     const { data } = await supabaseAdmin
       .from('izaque_system_settings')
       .select(
-        'whatsapp_outreach_image_url, whatsapp_outreach_unregistered_template, whatsapp_outreach_registered_template, whatsapp_outreach_intl_unregistered_template, whatsapp_outreach_intl_registered_template'
+        'whatsapp_outreach_image_url, whatsapp_outreach_unregistered_template, whatsapp_outreach_registered_template, whatsapp_outreach_intl_unregistered_template, whatsapp_outreach_intl_registered_template, whatsapp_outreach_custom_templates'
       )
       .eq('id', 'global')
       .maybeSingle();
@@ -873,6 +889,7 @@ export async function getSavedOutreachTemplates() {
     const savedRegistered = normalizeOutreachPlatformTerms(data?.whatsapp_outreach_registered_template).trim();
     const savedIntlUnregistered = normalizeOutreachPlatformTerms(data?.whatsapp_outreach_intl_unregistered_template).trim();
     const savedIntlRegistered = normalizeOutreachPlatformTerms(data?.whatsapp_outreach_intl_registered_template).trim();
+    const customTemplates = sanitizeCustomTemplatesList(data?.whatsapp_outreach_custom_templates);
 
     return {
       unregisteredImageUrl: savedImageUrl || DEFAULT_ISAAC_IMAGE_URL,
@@ -884,6 +901,7 @@ export async function getSavedOutreachTemplates() {
       effectiveRegisteredTemplate: savedRegistered || DEFAULT_REGISTERED_TEMPLATE,
       effectiveIntlUnregisteredTemplate: savedIntlUnregistered || DEFAULT_INTL_UNREGISTERED_TEMPLATE,
       effectiveIntlRegisteredTemplate: savedIntlRegistered || DEFAULT_INTL_REGISTERED_TEMPLATE,
+      customTemplates,
       hasCustomUnregistered: Boolean(savedUnregistered),
       hasCustomRegistered: Boolean(savedRegistered),
       hasCustomIntlUnregistered: Boolean(savedIntlUnregistered),
@@ -906,6 +924,7 @@ export async function getSavedOutreachTemplates() {
       effectiveRegisteredTemplate: DEFAULT_REGISTERED_TEMPLATE,
       effectiveIntlUnregisteredTemplate: DEFAULT_INTL_UNREGISTERED_TEMPLATE,
       effectiveIntlRegisteredTemplate: DEFAULT_INTL_REGISTERED_TEMPLATE,
+      customTemplates: [],
       hasCustomUnregistered: false,
       hasCustomRegistered: false,
       hasCustomIntlUnregistered: false,
@@ -980,6 +999,137 @@ export async function updateSavedOutreachTemplates({
   if (error) throw error;
   invalidateCache('system:settings');
   return getSavedOutreachTemplates();
+}
+
+export async function createCustomOutreachTemplate({
+  title,
+  sendWithImage = true,
+  imageUrl = '',
+  bodyPt = '',
+  bodyEn = '',
+  updatedBy = null,
+}) {
+  const cleanTitle = String(title || '').trim().slice(0, 120);
+  const cleanBodyPt = normalizeOutreachPlatformTerms(bodyPt).trim();
+  const cleanBodyEn = normalizeOutreachPlatformTerms(bodyEn).trim();
+
+  if (!cleanTitle) {
+    throw new Error('Informe um nome para a mensagem personalizada.');
+  }
+  if (!cleanBodyPt) {
+    throw new Error('O texto em Português da mensagem é obrigatório.');
+  }
+
+  const current = await getSavedOutreachTemplates();
+  const nowIso = new Date().toISOString();
+  const newItem = {
+    id: `tpl-${crypto.randomUUID().slice(0, 8)}`,
+    title: cleanTitle,
+    sendWithImage: Boolean(sendWithImage),
+    imageUrl: Boolean(sendWithImage)
+      ? String(imageUrl || '').trim() || current.unregisteredImageUrl || DEFAULT_ISAAC_IMAGE_URL
+      : '',
+    bodyPt: cleanBodyPt,
+    bodyEn: cleanBodyEn,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const nextList = [...(current.customTemplates || []), newItem];
+  const { error } = await supabaseAdmin
+    .from('izaque_system_settings')
+    .update({
+      whatsapp_outreach_custom_templates: nextList,
+      updated_at: nowIso,
+      updated_by: updatedBy || null,
+    })
+    .eq('id', 'global');
+
+  if (error) throw error;
+  invalidateCache('system:settings');
+  const templates = await getSavedOutreachTemplates();
+  return { template: newItem, templates };
+}
+
+export async function updateCustomOutreachTemplate(
+  templateId,
+  { title, sendWithImage, imageUrl, bodyPt, bodyEn, updatedBy = null }
+) {
+  const cleanId = String(templateId || '').trim();
+  if (!cleanId) throw new Error('ID da mensagem personalizada não informado.');
+
+  const current = await getSavedOutreachTemplates();
+  const list = current.customTemplates || [];
+  const idx = list.findIndex((t) => t.id === cleanId);
+  if (idx === -1) {
+    throw new Error('Mensagem personalizada não encontrada.');
+  }
+
+  const existing = list[idx];
+  const nextSendWithImage = sendWithImage !== undefined ? Boolean(sendWithImage) : existing.sendWithImage;
+  const nextTitle = title !== undefined ? String(title || '').trim().slice(0, 120) : existing.title;
+  const nextBodyPt =
+    bodyPt !== undefined ? normalizeOutreachPlatformTerms(bodyPt).trim() : existing.bodyPt;
+  const nextBodyEn =
+    bodyEn !== undefined ? normalizeOutreachPlatformTerms(bodyEn).trim() : existing.bodyEn;
+
+  if (!nextTitle) throw new Error('O nome da mensagem personalizada não pode ficar vazio.');
+  if (!nextBodyPt) throw new Error('O texto em Português da mensagem não pode ficar vazio.');
+
+  const nowIso = new Date().toISOString();
+  const updatedItem = {
+    ...existing,
+    title: nextTitle,
+    sendWithImage: nextSendWithImage,
+    imageUrl: nextSendWithImage
+      ? (imageUrl !== undefined ? String(imageUrl || '').trim() : existing.imageUrl) ||
+        current.unregisteredImageUrl ||
+        DEFAULT_ISAAC_IMAGE_URL
+      : '',
+    bodyPt: nextBodyPt,
+    bodyEn: nextBodyEn,
+    updatedAt: nowIso,
+  };
+
+  const nextList = [...list];
+  nextList[idx] = updatedItem;
+
+  const { error } = await supabaseAdmin
+    .from('izaque_system_settings')
+    .update({
+      whatsapp_outreach_custom_templates: nextList,
+      updated_at: nowIso,
+      updated_by: updatedBy || null,
+    })
+    .eq('id', 'global');
+
+  if (error) throw error;
+  invalidateCache('system:settings');
+  const templates = await getSavedOutreachTemplates();
+  return { template: updatedItem, templates };
+}
+
+export async function deleteCustomOutreachTemplate(templateId, { updatedBy = null } = {}) {
+  const cleanId = String(templateId || '').trim();
+  if (!cleanId) throw new Error('ID da mensagem personalizada não informado.');
+
+  const current = await getSavedOutreachTemplates();
+  const nextList = (current.customTemplates || []).filter((t) => t.id !== cleanId);
+  const nowIso = new Date().toISOString();
+
+  const { error } = await supabaseAdmin
+    .from('izaque_system_settings')
+    .update({
+      whatsapp_outreach_custom_templates: nextList,
+      updated_at: nowIso,
+      updated_by: updatedBy || null,
+    })
+    .eq('id', 'global');
+
+  if (error) throw error;
+  invalidateCache('system:settings');
+  const templates = await getSavedOutreachTemplates();
+  return { deletedId: cleanId, templates };
 }
 
 function interpolateOutreachVariables(template, { greeting, firstName = '', contextHint = '' }) {

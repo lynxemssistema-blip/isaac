@@ -1674,6 +1674,15 @@ export async function updateAdminWhatsappSafetyApi(payload) {
   return data;
 }
 
+export async function fetchAdminWhatsappOutreachTemplatesApi() {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/whatsapp/outreach/templates`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao carregar modelos de mensagem do WhatsApp.');
+  }
+  return data;
+}
+
 export async function saveAdminWhatsappOutreachTemplatesApi(payload) {
   const res = await authFetch(`${BACKEND_URL}/api/admin/whatsapp/outreach/templates`, {
     method: 'PUT',
@@ -1683,6 +1692,49 @@ export async function saveAdminWhatsappOutreachTemplatesApi(payload) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || 'Falha ao salvar modelos de mensagem do WhatsApp.');
+  }
+  return data;
+}
+
+export async function createAdminWhatsappCustomTemplateApi(payload) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/whatsapp/outreach/custom-templates`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao criar nova mensagem personalizada.');
+  }
+  return data;
+}
+
+export async function updateAdminWhatsappCustomTemplateApi(id, payload) {
+  const res = await authFetch(
+    `${BACKEND_URL}/api/admin/whatsapp/outreach/custom-templates/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao atualizar mensagem personalizada.');
+  }
+  return data;
+}
+
+export async function deleteAdminWhatsappCustomTemplateApi(id) {
+  const res = await authFetch(
+    `${BACKEND_URL}/api/admin/whatsapp/outreach/custom-templates/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao excluir mensagem personalizada.');
   }
   return data;
 }

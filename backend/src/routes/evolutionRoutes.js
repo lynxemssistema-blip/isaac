@@ -17,6 +17,9 @@ import {
   updateOutreachSafetyConfig,
   getSavedOutreachTemplates,
   updateSavedOutreachTemplates,
+  createCustomOutreachTemplate,
+  updateCustomOutreachTemplate,
+  deleteCustomOutreachTemplate,
   processOutreachQueueTick,
 } from '../services/evolutionOutreachService.js';
 
@@ -240,6 +243,49 @@ router.put('/admin/whatsapp/outreach/templates', async (req, res) => {
     res.status(200).json(updated);
   } catch (err) {
     res.status(500).json({ error: 'Erro ao salvar modelos de mensagem do WhatsApp.', details: err.message });
+  }
+});
+
+router.post('/admin/whatsapp/outreach/custom-templates', async (req, res) => {
+  try {
+    const result = await createCustomOutreachTemplate({
+      title: req.body?.title,
+      sendWithImage: req.body?.sendWithImage,
+      imageUrl: req.body?.imageUrl,
+      bodyPt: req.body?.bodyPt,
+      bodyEn: req.body?.bodyEn,
+      updatedBy: req.user?.id || null,
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao criar mensagem personalizada.' });
+  }
+});
+
+router.put('/admin/whatsapp/outreach/custom-templates/:id', async (req, res) => {
+  try {
+    const result = await updateCustomOutreachTemplate(req.params.id, {
+      title: req.body?.title,
+      sendWithImage: req.body?.sendWithImage,
+      imageUrl: req.body?.imageUrl,
+      bodyPt: req.body?.bodyPt,
+      bodyEn: req.body?.bodyEn,
+      updatedBy: req.user?.id || null,
+    });
+    res.status(200).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao atualizar mensagem personalizada.' });
+  }
+});
+
+router.delete('/admin/whatsapp/outreach/custom-templates/:id', async (req, res) => {
+  try {
+    const result = await deleteCustomOutreachTemplate(req.params.id, {
+      updatedBy: req.user?.id || null,
+    });
+    res.status(200).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao excluir mensagem personalizada.' });
   }
 });
 
