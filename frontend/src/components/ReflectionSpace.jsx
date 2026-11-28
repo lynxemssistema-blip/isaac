@@ -2505,7 +2505,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
             </div>
           </motion.div>
         ) : (
-          <form onSubmit={handleSendReflection} className="relative flex flex-col">
+          <form onSubmit={(e) => e.preventDefault()} className="relative flex flex-col">
             {/* Alça superior para redimensionar livremente no celular ou computador — prevalece a altura deixada pelo usuário */}
             <div
               role="separator"
@@ -2531,14 +2531,9 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                 name="message"
                 aria-label="Mensagem de reflexão para o mentor"
                 rows={3}
+                enterKeyHint="enter"
                 value={inputVal}
                 onChange={(e) => setInputVal(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSendReflection();
-                  }
-                }}
                 placeholder="O que está pesando na mente ou coração? Desabafe aqui..."
                 disabled={isReflecting}
                 style={{
@@ -2562,7 +2557,8 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                 </button>
 
                 <button
-                  type="submit"
+                  type="button"
+                  onClick={handleSendReflection}
                   disabled={isReflecting || !inputVal.trim()}
                   title="Enviar desabafo"
                   aria-label="Enviar desabafo"
@@ -2577,7 +2573,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
 
         <div className="mt-1 text-center hidden sm:block">
           <span className="text-[10px] text-stone-400 dark:text-stone-500">
-            Enter envia • Shift+Enter pula linha • Arraste a barra p/ redimensionar • Total sigilo
+            Enter pula linha • Clique no botão enviar para mandar • Arraste a barra p/ redimensionar • Total sigilo
           </span>
         </div>
       </footer>
