@@ -532,6 +532,7 @@ export function handleRobotsTxt(req, res) {
     'Disallow: /api/',
     'Disallow: /admin',
     'Disallow: /ebooks',
+    'Disallow: /whatsapp',
     'Disallow: /superadmin',
     'Disallow: /*?token_hash=*',
     'Disallow: /*?mode=reset-password*',
@@ -936,7 +937,9 @@ export async function serveSeoHtml(req, res, distPath) {
     Boolean(req.query?.token_hash) ||
     req.query?.mode === 'reset-password' ||
     pathname === '/admin' ||
-    pathname.startsWith('/admin/');
+    pathname.startsWith('/admin/') ||
+    pathname === '/whatsapp' ||
+    pathname.startsWith('/superadmin/');
 
   let ogImageUrl = `${baseUrl}/og-isaac-cover.jpg`;
   const creatorSameAs = buildCreatorSameAs(snapshot.creator);
@@ -1282,6 +1285,15 @@ export async function serveSeoHtml(req, res, distPath) {
     pageTitle = 'Acervo Editorial Restrito — Plataforma ISAAC';
     pageDescription = 'Área editorial exclusiva para o Superadmin.';
     canonicalUrl = `${baseUrl}/ebooks`;
+    shellHtml = '';
+  }
+  // ROTA PRIVADA SUPERADMIN (/whatsapp ou /superadmin/whatsapp) — RESTRITA E NÃO INDEXÁVEL
+  else if (/^\/(?:superadmin\/)?whatsapp(?:\/.*)?$/i.test(pathname)) {
+    statusCode = 200;
+    robotsDirective = 'noindex, nofollow, noarchive';
+    pageTitle = 'WhatsWeb ISAAC (SuperAdmin) — Plataforma ISAAC';
+    pageDescription = 'Central exclusiva Superadmin de atendimento WhatsApp, Grupos e Orquestrador ISAAC.';
+    canonicalUrl = `${baseUrl}/whatsapp`;
     shellHtml = '';
   }
   // ROTA PRIVADA PAINEL ADMINISTRATIVO (/admin) — RESTRITA E NÃO INDEXÁVEL (200 OK SPA)
