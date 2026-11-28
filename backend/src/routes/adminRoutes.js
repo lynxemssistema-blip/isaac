@@ -59,6 +59,7 @@ import {
   runProjectRemindersCheck,
   getProjectNotificationsLog,
   getSystemSettings,
+  getAdminSystemSettings,
   updateSystemSettings,
   acceptTermsOfUse,
   getTermsAcceptanceLogs,
@@ -182,7 +183,7 @@ router.delete('/admin/project/builder-directives/:id', deleteProjectBuilderDirec
 
 // Parâmetros Globais e Avançados do Sistema (Superadmin)
 router.get('/system/settings', getSystemSettings);
-router.get('/admin/system/settings', getSystemSettings);
+router.get('/admin/system/settings', getAdminSystemSettings);
 router.put('/admin/system/settings', updateSystemSettings);
 
 // Chave Mestra do Motor de IA: Gemini Cloud ⇄ Híbrido ⇄ VPS LynxHub (Superadmin)

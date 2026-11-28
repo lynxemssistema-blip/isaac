@@ -20,7 +20,7 @@ import { startEvolutionDailyScheduler } from './services/evolutionService.js';
 import { startEvolutionOutreachScheduler } from './services/evolutionOutreachService.js';
 import { prewarmDemoVoice } from './controllers/voiceController.js';
 import { requireAdmin } from './middlewares/authMiddleware.js';
-import { apiGeneralLimiter } from './middlewares/rateLimiters.js';
+import { apiGeneralLimiter, webhookLimiter } from './middlewares/rateLimiters.js';
 import {
   handleRobotsTxt,
   handleSitemapXml,
@@ -56,10 +56,47 @@ const candidateDistPaths = [
 ];
 const distPath = candidateDistPaths.find((p) => fs.existsSync(p)) || candidateDistPaths[0];
 
+const rawAppUrl = (process.env.APP_URL || 'https://isaac.lynxems.com.br').trim().replace(/\/$/, '');
+let defaultProdOrigins = ['https://isaac.lynxems.com.br'];
+try {
+  const parsedUrl = new URL(rawAppUrl);
+  const hostNoWww = parsedUrl.hostname.replace(/^www\./i, '');
+  defaultProdOrigins = Array.from(
+    new Set([
+      `${parsedUrl.protocol}//${hostNoWww}`,
+      `${parsedUrl.protocol}//www.${hostNoWww}`,
+    ])
+  );
+} catch {
+  defaultProdOrigins = ['https://isaac.lynxems.com.br'];
+}
+const envCorsOrigin = String(process.env.CORS_ORIGIN || '').trim();
+const allowedCorsOrigin =
+  envCorsOrigin && envCorsOrigin !== '*'
+    ? envCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean)
+    : process.env.NODE_ENV === 'production'
+      ? defaultProdOrigins
+      : '*';
+
 // Middlewares de Segurança, Compressão e Logging
 app.use(
   helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        connectSrc: ["'self'", 'https:', 'wss:'],
+        frameSrc: ["'self'", 'blob:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"],
+      },
+    },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   })
 );
@@ -79,10 +116,7 @@ app.use(
 );
 app.use(
   cors({
-    origin:
-      !process.env.CORS_ORIGIN || process.env.CORS_ORIGIN === '*'
-        ? '*'
-        : process.env.CORS_ORIGIN.split(',').map((o) => o.trim()),
+    origin: allowedCorsOrigin,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
@@ -130,10 +164,10 @@ app.get('/sitemap.xml', handleSitemapXml);
 app.get('/llms.txt', handleLlmsTxt);
 app.get('/llms-full.txt', handleLlmsFullTxt);
 
-// Rate Limit geral (exceto webhooks oficiais Evolution API e Asaas) e Barreira Global Zero-Trust /api/admin/*
+// Rate Limit geral e dedicado para Webhooks + Barreira Global Zero-Trust /api/admin/*
 app.use('/api', (req, res, next) => {
   if (req.path.startsWith('/webhooks/evolution') || req.path.startsWith('/webhooks/asaas')) {
-    return next();
+    return webhookLimiter(req, res, next);
   }
   return apiGeneralLimiter(req, res, next);
 });

@@ -1,5 +1,6 @@
 import express from 'express';
 import { extractBearerToken, verifySupabaseJwt } from '../middlewares/authMiddleware.js';
+import { authAndMailLimiter } from '../middlewares/rateLimiters.js';
 import {
   getDynamicPublicStorePayload,
   findDynamicEbookProduct,
@@ -94,7 +95,7 @@ router.get('/public/ebooks/:slug', async (req, res) => {
 });
 
 // 3. Checkout Direto Asaas (PIX QR Code + Link Direto Asaas Cartão/PIX/Boleto)
-router.post('/ebooks/checkout', async (req, res) => {
+router.post('/ebooks/checkout', authAndMailLimiter, async (req, res) => {
   try {
     let resolvedUserId = null;
     const bearer = extractBearerToken(req);
@@ -155,7 +156,7 @@ router.get('/ebooks/orders/:token', async (req, res) => {
 });
 
 // 5. Reenvio do Link de Download para E-mail e/ou Celular (WhatsApp)
-router.post('/ebooks/orders/:token/resend', async (req, res) => {
+router.post('/ebooks/orders/:token/resend', authAndMailLimiter, async (req, res) => {
   try {
     const { channel = 'both', email = '', phone = '' } = req.body || {};
     const order = await resendEbookOrderDelivery({

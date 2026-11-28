@@ -332,6 +332,33 @@ export async function getCreativeTroubleById(req, res) {
   }
 }
 
+const CREATIVE_TROUBLE_USER_EDITABLE_FIELDS = [
+  'title',
+  'fact_description',
+  'posture_level',
+  'trouble_type',
+  'cause_aspects',
+  'effect_aspects',
+  'internal_state',
+  'context',
+  'parties_involved',
+  'intensity_score',
+  'intensity_notes',
+  'relevance_score',
+  'relevance_notes',
+  'responsibility_score',
+  'responsibility_notes',
+  'influence_score',
+  'influence_notes',
+  'attention_reason',
+  'additional_notes',
+  'ai_diagnosis',
+  'micro_action_24h',
+  'status',
+];
+
+const CREATIVE_TROUBLE_ADMIN_FIELDS = ['mentor_notes', 'reviewed_by', 'reviewed_at'];
+
 /**
  * 6. Atualizar status ou micro-ação do incômodo
  * PUT /api/creative-troubles/:id
@@ -339,16 +366,21 @@ export async function getCreativeTroubleById(req, res) {
 export async function updateCreativeTrouble(req, res) {
   try {
     const { id } = req.params;
-    const updates = { ...req.body, updated_at: new Date().toISOString() };
-    delete updates.id;
-    delete updates.user_id;
-
-    // Não permitir que o usuário comum edite notas do mentor ou incômodos de terceiros
     const isAdmin = req.user?.role === 'master' || req.user?.role === 'admin';
-    if (!isAdmin) {
-      delete updates.mentor_notes;
-      delete updates.reviewed_by;
-      delete updates.reviewed_at;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const updates = { updated_at: new Date().toISOString() };
+
+    for (const key of CREATIVE_TROUBLE_USER_EDITABLE_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined) {
+        updates[key] = body[key];
+      }
+    }
+    if (isAdmin) {
+      for (const key of CREATIVE_TROUBLE_ADMIN_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined) {
+          updates[key] = body[key];
+        }
+      }
     }
 
     let query = supabaseAdmin

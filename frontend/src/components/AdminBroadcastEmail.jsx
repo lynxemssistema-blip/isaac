@@ -633,12 +633,11 @@ export default function AdminBroadcastEmail({ currentUser }) {
               </div>
 
               <div className="bg-white p-6 sm:p-8 rounded-2xl border border-[#f5f5f4] shadow-sm">
-                <div
-                  className="text-sm text-[#334155] leading-relaxed font-serif space-y-3 prose max-w-none"
-                  dangerouslySetInnerHTML={{
-                    __html: (htmlContent || '<p><em>Nenhum conteúdo inserido ainda. Solicite à IA ou digite acima...</em></p>')
-                      .replace(/\{\{nome\}\}/gi, currentUser?.full_name?.split(' ')[0] || 'Viajante'),
-                  }}
+                <iframe
+                  sandbox=""
+                  title="Pré-visualização segura do e-mail"
+                  className="w-full min-h-[300px] border-0 bg-white rounded-xl"
+                  srcDoc={`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><style>body{margin:0;padding:4px;font-family:Georgia,'Times New Roman',serif;font-size:14px;line-height:1.6;color:#334155;background:#fff}p{margin:0 0 12px}a{color:#0f766e}</style></head><body>${(htmlContent || '<p><em>Nenhum conteúdo inserido ainda. Solicite à IA ou digite acima...</em></p>').replace(/\{\{nome\}\}/gi, String(currentUser?.full_name?.split(' ')[0] || 'Viajante').replace(/[<>&"']/g, ''))}</body></html>`}
                 />
 
                 <div className="text-center my-8">

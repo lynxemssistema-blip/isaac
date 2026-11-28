@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import {
   processEvolutionWebhookPayload,
   getEvolutionIntegrationStatus,
@@ -41,7 +42,41 @@ router.get('/webhooks/evolution', (req, res) => {
   });
 });
 
+function safeTokenEquals(a, b) {
+  const strA = String(a || '').trim();
+  const strB = String(b || '').trim();
+  if (!strA || !strB) return false;
+  const bufA = Buffer.from(strA, 'utf8');
+  const bufB = Buffer.from(strB, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isValidEvolutionWebhookRequest(req) {
+  const customSecret = (process.env.EVOLUTION_WEBHOOK_SECRET || '').trim();
+  const instanceApiKey = (process.env.EVOLUTION_API_KEY || '').trim();
+  const allowedSecrets = [customSecret, instanceApiKey].filter(Boolean);
+
+  if (allowedSecrets.length === 0) {
+    return process.env.NODE_ENV !== 'production';
+  }
+
+  const candidate =
+    req.headers['x-evolution-webhook-secret'] ||
+    req.headers['apikey'] ||
+    req.headers['x-api-key'] ||
+    req.body?.apikey ||
+    '';
+
+  return allowedSecrets.some((secret) => safeTokenEquals(candidate, secret));
+}
+
 async function handleWebhookRequest(req, res) {
+  if (!isValidEvolutionWebhookRequest(req)) {
+    console.warn('⚠️ [Evolution Webhook] Tentativa bloqueada sem credencial válida.');
+    return res.status(401).json({ error: 'Webhook Evolution não autorizado.' });
+  }
+
   // Responde 200 imediatamente para evitar retries/fila presa na Evolution API
   res.status(200).json({ received: true });
 
