@@ -174,6 +174,7 @@ export default function AdminProjectPlanning({ currentUser }) {
 
   const [isMilestoneModalOpen, setIsMilestoneModalOpen] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState(null);
+  const [isMilestonesManagerOpen, setIsMilestonesManagerOpen] = useState(false);
 
   const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
@@ -558,7 +559,7 @@ export default function AdminProjectPlanning({ currentUser }) {
     const milestoneData = {
       title: formData.get('title'),
       description: formData.get('description'),
-      status: formData.get('status'),
+      status: formData.get('status') || 'in_progress',
       start_date: formData.get('start_date') || null,
       target_date: formData.get('target_date') || null,
       color: formData.get('color') || '#0f766e',
@@ -825,6 +826,15 @@ export default function AdminProjectPlanning({ currentUser }) {
           </button>
 
           <button
+            onClick={() => setIsMilestonesManagerOpen(true)}
+            title="Listar, editar ou excluir as etapas definidas"
+            className="px-3.5 py-2 rounded-xl bg-stone-100 dark:bg-slate-700 hover:bg-stone-200 dark:hover:bg-slate-600 text-stone-700 dark:text-stone-200 font-medium text-xs transition flex items-center gap-1.5"
+          >
+            <Layers className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <span>Etapas ({milestones.length})</span>
+          </button>
+
+          <button
             onClick={() => setIsMembersModalOpen(true)}
             className="px-3.5 py-2 rounded-xl bg-stone-100 dark:bg-slate-700 hover:bg-stone-200 dark:hover:bg-slate-600 text-stone-700 dark:text-stone-200 font-medium text-xs transition flex items-center gap-1.5"
           >
@@ -1008,19 +1018,30 @@ export default function AdminProjectPlanning({ currentUser }) {
             />
           </div>
 
-          {/* Filtro por Etapa */}
-          <select
-            value={filterMilestone}
-            onChange={(e) => setFilterMilestone(e.target.value)}
-            className="px-2.5 py-1.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-700 dark:text-stone-300 focus:outline-none focus:border-teal-600"
-          >
-            <option value="all">Todas as Etapas ({milestones.length})</option>
-            {milestones.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
-            ))}
-          </select>
+          {/* Filtro por Etapa + Atalho Gerenciar Etapas */}
+          <div className="flex items-center gap-1">
+            <select
+              value={filterMilestone}
+              onChange={(e) => setFilterMilestone(e.target.value)}
+              className="px-2.5 py-1.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-700 dark:text-stone-300 focus:outline-none focus:border-teal-600"
+            >
+              <option value="all">Todas as Etapas ({milestones.length})</option>
+              {milestones.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setIsMilestonesManagerOpen(true)}
+              title="Gerenciar / Editar Etapas"
+              aria-label="Gerenciar ou editar etapas"
+              className="p-1.5 rounded-xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-stone-500 dark:text-stone-300 hover:text-teal-700 dark:hover:text-teal-300 hover:border-teal-600/50 transition"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           {/* Filtro por Responsável */}
           <select
@@ -2238,11 +2259,138 @@ export default function AdminProjectPlanning({ currentUser }) {
 
       {/* ========================================================================= */}
 
+      {/* MODAL: GERENCIAR ETAPAS DEFINIDAS */}
+      {/* ========================================================================= */}
+      {isMilestonesManagerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-2xl bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <Layers className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                <h3 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100">
+                  Gerenciar Etapas do Cronograma ({milestones.length})
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMilestone(null);
+                    setIsMilestoneModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium shadow-xs transition flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Nova Etapa</span>
+                </button>
+                <button
+                  onClick={() => setIsMilestonesManagerOpen(false)}
+                  className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="divide-y divide-stone-100 dark:divide-slate-700/60 border border-stone-200 dark:border-slate-700 rounded-2xl overflow-hidden bg-white dark:bg-slate-800">
+              {[...milestones]
+                .sort((a, b) => (Number(a.order_index) || 0) - (Number(b.order_index) || 0))
+                .map((m) => {
+                  const mTasksCount = tasks.filter((t) => t.milestone_id === m.id).length;
+                  const statusLabel =
+                    m.status === 'completed'
+                      ? 'Concluída'
+                      : m.status === 'planned'
+                      ? 'Planejada'
+                      : 'Em Andamento';
+                  const statusClass =
+                    m.status === 'completed'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : m.status === 'planned'
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'bg-teal-500/15 text-teal-700 dark:text-teal-300';
+
+                  return (
+                    <div
+                      key={m.id}
+                      className="p-3.5 sm:px-4 flex items-center justify-between gap-3 hover:bg-stone-50/80 dark:hover:bg-slate-700/30 transition text-xs"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span
+                          className="w-3 h-9 rounded-full shrink-0 mt-0.5"
+                          style={{ backgroundColor: m.color || '#0f766e' }}
+                        />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[10px] font-mono text-stone-400">
+                              #{Number(m.order_index) || 0}
+                            </span>
+                            <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                              {m.title}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusClass}`}>
+                              {statusLabel}
+                            </span>
+                          </div>
+                          {m.description && (
+                            <p className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-1">
+                              {m.description}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-stone-400">
+                            <span>
+                              Entrega:{' '}
+                              {m.target_date
+                                ? new Date(m.target_date + 'T12:00:00Z').toLocaleDateString('pt-BR')
+                                : 'Sem prazo'}
+                            </span>
+                            <span>• {mTasksCount} atividade(s)</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMilestone(m);
+                            setIsMilestoneModalOpen(true);
+                          }}
+                          title="Editar Etapa"
+                          className="p-2 rounded-lg text-stone-500 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMilestone(m.id, m.title)}
+                          title="Excluir Etapa"
+                          className="p-2 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {milestones.length === 0 && (
+                <p className="py-8 text-center text-xs text-stone-400">
+                  Nenhuma etapa definida ainda. Clique em "+ Nova Etapa" acima para criar.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+
       {/* MODAL: CRIAR / EDITAR ETAPA (MILESTONE) */}
       {/* ========================================================================= */}
       {isMilestoneModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn">
-          <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-slate-700">
               <h3 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100">
                 {editingMilestone ? 'Editar Etapa / Marco' : 'Nova Etapa do Cronograma'}
@@ -2255,7 +2403,11 @@ export default function AdminProjectPlanning({ currentUser }) {
               </button>
             </div>
 
-            <form onSubmit={handleSaveMilestone} className="space-y-4 text-xs sm:text-sm">
+            <form
+              key={editingMilestone?.id || 'new-milestone'}
+              onSubmit={handleSaveMilestone}
+              className="space-y-4 text-xs sm:text-sm"
+            >
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
                   Nome da Etapa *
@@ -2281,6 +2433,36 @@ export default function AdminProjectPlanning({ currentUser }) {
                   placeholder="Resumo do escopo desta etapa..."
                   className="w-full px-3.5 py-2.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Status
+                  </label>
+                  <select
+                    name="status"
+                    defaultValue={editingMilestone?.status || 'in_progress'}
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                  >
+                    <option value="planned">Planejada</option>
+                    <option value="in_progress">Em Andamento</option>
+                    <option value="completed">Concluída</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Ordem de Exibição
+                  </label>
+                  <input
+                    type="number"
+                    name="order_index"
+                    min={0}
+                    defaultValue={editingMilestone?.order_index ?? milestones.length}
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:border-teal-600"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
