@@ -60,14 +60,13 @@ export async function handleForgotPassword(req, res) {
     console.log(`🔑 [Forgot Password] Link de recuperação enviado para ${cleanEmail} via suporte@lynxems.com.br`);
 
     res.status(200).json({
-      message: 'Link de recuperação enviado com sucesso para o seu e-mail!',
-      sentTo: cleanEmail,
+      message: 'Se este e-mail estiver cadastrado, você receberá o link de recuperação em instantes.',
     });
   } catch (error) {
     console.error('❌ Erro no fluxo de forgot-password:', error);
     res.status(500).json({
       error: 'Erro ao processar a recuperação de senha. Tente novamente em instantes.',
-      details: error.message,
+      ...(process.env.NODE_ENV !== 'production' ? { details: error.message } : {}),
     });
   }
 }
@@ -90,7 +89,7 @@ export async function handleTestEmail(req, res) {
     console.error('❌ Erro ao enviar e-mail de teste:', error);
     res.status(500).json({
       error: 'Falha ao enviar e-mail de teste.',
-      details: error.message,
+      ...(process.env.NODE_ENV !== 'production' ? { details: error.message } : {}),
     });
   }
 }

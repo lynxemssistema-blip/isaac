@@ -14,13 +14,8 @@ import { listSuperAdminEbookOrders } from '../services/ebookStoreService.js';
 
 const router = express.Router();
 
-// Permite download autenticado via header Authorization: Bearer OU query ?access_token= (ex: download direto em aba)
-router.use('/superadmin', (req, res, next) => {
-  if (!req.headers.authorization && req.query?.access_token) {
-    req.headers.authorization = `Bearer ${String(req.query.access_token).trim()}`;
-  }
-  return requireSuperAdmin(req, res, next);
-});
+// Barreira exclusiva SuperAdmin estrita via header Authorization: Bearer <jwt> (sem token em URL)
+router.use('/superadmin/ebooks', requireSuperAdmin);
 
 router.get('/superadmin/ebooks', async (req, res) => {
   try {

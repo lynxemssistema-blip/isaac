@@ -30,7 +30,10 @@ export async function getProfile(req, res) {
     res.status(200).json(data);
   } catch (error) {
     console.error('❌ Erro ao buscar perfil:', error.message);
-    res.status(500).json({ error: 'Erro ao buscar perfil.', details: error.message });
+    res.status(500).json({
+      error: 'Erro ao buscar perfil.',
+      ...(process.env.NODE_ENV !== 'production' ? { details: error.message } : {}),
+    });
   }
 }
 
@@ -133,6 +136,7 @@ export async function updateProfile(req, res) {
           .eq('id', 'global');
 
         invalidateCache('system:settings');
+        invalidateCache('system:settings:public');
         invalidateEdsonVoiceCache();
         console.log('🎙️ [Master Voice Sync] Parâmetros de áudio do Edson replicados para toda a plataforma:', {
           engine: globalVoiceSync.default_voice_engine,

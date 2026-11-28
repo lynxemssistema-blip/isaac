@@ -51,3 +51,15 @@ export const authAndMailLimiter = rateLimit({
   message: { error: 'Muitas tentativas em curto intervalo. Por segurança, aguarde 15 minutos.' },
 });
 
+/**
+ * Rate Limiter dedicado para Webhooks (protege contra floods externos sem bloquear bursts legítimos)
+ */
+export const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minuto
+  max: 600,
+  validate: { xForwardedForHeader: false, default: false },
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Limite de eventos de webhook excedido.' },
+});
+

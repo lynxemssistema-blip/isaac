@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { supabaseAdmin } from '../config/supabase.js';
 import { invalidateAuthCache } from '../middlewares/authMiddleware.js';
 import { sendWhatsAppTextSafe, resolveWhatsAppJid, isEvolutionEnabledInDatabase } from './evolutionService.js';
@@ -428,8 +429,19 @@ export async function processAsaasWebhook(headers = {}, body = {}) {
     headers['asaas-access-token'] || headers['Asaas-Access-Token'] || ''
   ).trim();
 
-  if (cfg.webhookToken && receivedToken !== cfg.webhookToken) {
-    const err = new Error('Token de webhook Asaas inválido.');
+  const expectedBuf = Buffer.from(String(cfg.webhookToken || '').trim(), 'utf8');
+  const receivedBuf = Buffer.from(receivedToken, 'utf8');
+  const isTokenValid =
+    expectedBuf.length > 0 &&
+    receivedBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(receivedBuf, expectedBuf);
+
+  if (!isTokenValid) {
+    const err = new Error(
+      expectedBuf.length === 0
+        ? 'Token de webhook Asaas não configurado no servidor.'
+        : 'Token de webhook Asaas inválido.'
+    );
     err.statusCode = 401;
     throw err;
   }

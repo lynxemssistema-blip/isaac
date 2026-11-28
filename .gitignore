@@ -22,8 +22,10 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
-# Temporários
+# Temporários e Backups Sensíveis
 .agents/
 .cache/
 .temp/
 *.zip
+zone_backup.json
+Imagens de modelo e criativos/

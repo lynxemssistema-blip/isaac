@@ -2477,121 +2477,154 @@ export async function getProjectNotificationsLog(req, res) {
   }
 }
 
+function pickPublicSystemSettings(s = {}) {
+  return {
+    id: s.id || 'global',
+    show_theme_selector: false,
+    show_settings_button: s.show_settings_button !== undefined ? Boolean(s.show_settings_button) : true,
+    show_ambient_sound_button:
+      s.show_ambient_sound_button !== undefined ? Boolean(s.show_ambient_sound_button) : true,
+    show_creative_troubles:
+      s.show_creative_troubles !== undefined ? Boolean(s.show_creative_troubles) : true,
+    evolution_whatsapp_enabled:
+      s.evolution_whatsapp_enabled !== undefined ? Boolean(s.evolution_whatsapp_enabled) : true,
+    show_landing_creator: s.show_landing_creator !== undefined ? Boolean(s.show_landing_creator) : true,
+    show_landing_sensations:
+      s.show_landing_sensations !== undefined ? Boolean(s.show_landing_sensations) : true,
+    show_landing_features:
+      s.show_landing_features !== undefined ? Boolean(s.show_landing_features) : true,
+    show_landing_security:
+      s.show_landing_security !== undefined ? Boolean(s.show_landing_security) : true,
+    show_landing_steps: s.show_landing_steps !== undefined ? Boolean(s.show_landing_steps) : true,
+    show_landing_cta: s.show_landing_cta !== undefined ? Boolean(s.show_landing_cta) : true,
+    default_theme: 'gold',
+    default_guide_name: s.default_guide_name || 'Isaac',
+    default_ambient_track: s.default_ambient_track || '432hz',
+    default_ambient_volume: Number(s.default_ambient_volume ?? 0.20),
+    default_ambient_enabled: Boolean(s.default_ambient_enabled ?? false),
+    default_voice_engine: s.default_voice_engine || 'gemini',
+    default_gemini_voice: s.default_gemini_voice || 'Aoede',
+    default_voice_gender: s.default_voice_gender || 'male',
+    default_voice_rate: Number(s.default_voice_rate ?? 0.90),
+    default_voice_pitch: Number(s.default_voice_pitch ?? 0.95),
+    default_voice_uri: s.default_voice_uri || '',
+    default_prefer_browser: Boolean(s.default_prefer_browser ?? false),
+    default_immersive_voice: Boolean(s.default_immersive_voice ?? false),
+  };
+}
+
+async function loadNormalizedSystemSettings() {
+  const cached = getCached('system:settings');
+  if (cached) return cached;
+
+  const [{ data, error }, { data: edsonProfile }] = await Promise.all([
+    supabaseAdmin
+      .from('izaque_system_settings')
+      .select('*')
+      .eq('id', 'global')
+      .maybeSingle(),
+    supabaseAdmin
+      .from('izaque_profiles')
+      .select('preferences')
+      .eq('email', 'edsonmanoel2012@gmail.com')
+      .maybeSingle(),
+  ]);
+
+  if (error && error.code !== 'PGRST116') throw error;
+
+  const edsonPrefs = edsonProfile?.preferences || {};
+
+  const settings = data || {
+    id: 'global',
+    show_theme_selector: false,
+    show_settings_button: true,
+    show_ambient_sound_button: true,
+    show_creative_troubles: true,
+    evolution_whatsapp_enabled: true,
+    show_landing_creator: true,
+    show_landing_sensations: true,
+    show_landing_features: true,
+    show_landing_security: true,
+    show_landing_steps: true,
+    show_landing_cta: true,
+    default_theme: 'gold',
+    default_guide_name: 'Isaac',
+    default_ambient_track: '432hz',
+    default_ambient_volume: 0.20,
+    default_ambient_enabled: false,
+    default_voice_engine: 'gemini',
+    default_gemini_voice: 'Aoede',
+    default_voice_gender: 'male',
+    default_voice_rate: 0.90,
+    default_voice_pitch: 0.95,
+    default_voice_uri: '',
+    default_prefer_browser: false,
+    default_immersive_voice: false,
+  };
+
+  const resolvedGeminiVoice = normalizeGeminiVoiceId(
+    settings.default_gemini_voice || edsonPrefs.gemini_voice || 'Aoede'
+  );
+
+  const normalizedSettings = {
+    ...settings,
+    show_theme_selector: false,
+    default_theme: 'gold',
+    show_creative_troubles: settings.show_creative_troubles !== undefined ? settings.show_creative_troubles : true,
+    evolution_whatsapp_enabled:
+      settings.evolution_whatsapp_enabled !== undefined ? settings.evolution_whatsapp_enabled : true,
+    show_landing_creator: settings.show_landing_creator !== undefined ? settings.show_landing_creator : true,
+    show_landing_sensations: settings.show_landing_sensations !== undefined ? settings.show_landing_sensations : true,
+    show_landing_features: settings.show_landing_features !== undefined ? settings.show_landing_features : true,
+    show_landing_security: settings.show_landing_security !== undefined ? settings.show_landing_security : true,
+    show_landing_steps: settings.show_landing_steps !== undefined ? settings.show_landing_steps : true,
+    show_landing_cta: settings.show_landing_cta !== undefined ? settings.show_landing_cta : true,
+    default_guide_name: settings.default_guide_name || edsonPrefs.guide_name || 'Isaac',
+    default_voice_engine: settings.default_voice_engine || edsonPrefs.voice_engine || 'gemini',
+    default_gemini_voice: resolvedGeminiVoice,
+    default_voice_gender: settings.default_voice_gender || edsonPrefs.voice_gender || 'male',
+    default_voice_rate: Number(settings.default_voice_rate ?? edsonPrefs.voice_rate ?? 0.90),
+    default_voice_pitch: Number(settings.default_voice_pitch ?? edsonPrefs.voice_pitch ?? 0.95),
+    default_voice_uri: settings.default_voice_uri ?? edsonPrefs.voice_uri ?? '',
+    default_prefer_browser: Boolean(settings.default_prefer_browser ?? edsonPrefs.prefer_browser ?? false),
+    default_ambient_track: settings.default_ambient_track || edsonPrefs.ambient_track || '432hz',
+    default_ambient_volume: Number(settings.default_ambient_volume ?? edsonPrefs.ambient_volume ?? 0.20),
+    default_ambient_enabled: Boolean(settings.default_ambient_enabled ?? edsonPrefs.ambient_enabled ?? false),
+    default_immersive_voice: Boolean(settings.default_immersive_voice ?? edsonPrefs.immersive_voice ?? false),
+  };
+
+  return setCached('system:settings', normalizedSettings, 60_000);
+}
+
 /**
- * 58. Obter parâmetros globais avançados do sistema
+ * 58. Obter parâmetros públicos seguros do sistema (sem telefones/templates internos)
  * GET /api/system/settings
  */
 export async function getSystemSettings(req, res) {
   try {
-    const cached = getCached('system:settings');
-    if (cached) return res.status(200).json(cached);
+    const publicCached = getCached('system:settings:public');
+    if (publicCached) return res.status(200).json(publicCached);
 
-    const [{ data, error }, { data: edsonProfile }] = await Promise.all([
-      supabaseAdmin
-        .from('izaque_system_settings')
-        .select('*')
-        .eq('id', 'global')
-        .maybeSingle(),
-      supabaseAdmin
-        .from('izaque_profiles')
-        .select('preferences')
-        .eq('email', 'edsonmanoel2012@gmail.com')
-        .maybeSingle(),
-    ]);
-
-    if (error && error.code !== 'PGRST116') throw error;
-
-    const edsonPrefs = edsonProfile?.preferences || {};
-
-    const settings = data || {
-      id: 'global',
-      show_theme_selector: false,
-      show_settings_button: true,
-      show_ambient_sound_button: true,
-      show_creative_troubles: true,
-      evolution_whatsapp_enabled: true,
-      show_landing_creator: true,
-      show_landing_sensations: true,
-      show_landing_features: true,
-      show_landing_security: true,
-      show_landing_steps: true,
-      show_landing_cta: true,
-      default_theme: 'gold',
-      default_guide_name: 'Isaac',
-      default_ambient_track: '432hz',
-      default_ambient_volume: 0.20,
-      default_ambient_enabled: false,
-      default_voice_engine: 'gemini',
-      default_gemini_voice: 'Aoede',
-      default_voice_gender: 'male',
-      default_voice_rate: 0.90,
-      default_voice_pitch: 0.95,
-      default_voice_uri: '',
-      default_prefer_browser: false,
-      default_immersive_voice: false,
-    };
-
-    const resolvedGeminiVoice = normalizeGeminiVoiceId(
-      settings.default_gemini_voice || edsonPrefs.gemini_voice || 'Aoede'
-    );
-
-    const normalizedSettings = {
-      ...settings,
-      show_theme_selector: false,
-      default_theme: 'gold',
-      show_creative_troubles: settings.show_creative_troubles !== undefined ? settings.show_creative_troubles : true,
-      evolution_whatsapp_enabled:
-        settings.evolution_whatsapp_enabled !== undefined ? settings.evolution_whatsapp_enabled : true,
-      show_landing_creator: settings.show_landing_creator !== undefined ? settings.show_landing_creator : true,
-      show_landing_sensations: settings.show_landing_sensations !== undefined ? settings.show_landing_sensations : true,
-      show_landing_features: settings.show_landing_features !== undefined ? settings.show_landing_features : true,
-      show_landing_security: settings.show_landing_security !== undefined ? settings.show_landing_security : true,
-      show_landing_steps: settings.show_landing_steps !== undefined ? settings.show_landing_steps : true,
-      show_landing_cta: settings.show_landing_cta !== undefined ? settings.show_landing_cta : true,
-      default_guide_name: settings.default_guide_name || edsonPrefs.guide_name || 'Isaac',
-      default_voice_engine: settings.default_voice_engine || edsonPrefs.voice_engine || 'gemini',
-      default_gemini_voice: resolvedGeminiVoice,
-      default_voice_gender: settings.default_voice_gender || edsonPrefs.voice_gender || 'male',
-      default_voice_rate: Number(settings.default_voice_rate ?? edsonPrefs.voice_rate ?? 0.90),
-      default_voice_pitch: Number(settings.default_voice_pitch ?? edsonPrefs.voice_pitch ?? 0.95),
-      default_voice_uri: settings.default_voice_uri ?? edsonPrefs.voice_uri ?? '',
-      default_prefer_browser: Boolean(settings.default_prefer_browser ?? edsonPrefs.prefer_browser ?? false),
-      default_ambient_track: settings.default_ambient_track || edsonPrefs.ambient_track || '432hz',
-      default_ambient_volume: Number(settings.default_ambient_volume ?? edsonPrefs.ambient_volume ?? 0.20),
-      default_ambient_enabled: Boolean(settings.default_ambient_enabled ?? edsonPrefs.ambient_enabled ?? false),
-      default_immersive_voice: Boolean(settings.default_immersive_voice ?? edsonPrefs.immersive_voice ?? false),
-    };
-
-    res.status(200).json(setCached('system:settings', normalizedSettings, 60_000));
+    const full = await loadNormalizedSystemSettings();
+    const safePublic = pickPublicSystemSettings(full);
+    res.status(200).json(setCached('system:settings:public', safePublic, 60_000));
   } catch (error) {
-    console.error('❌ Erro ao buscar parâmetros do sistema:', error);
-    res.status(200).json({
-      id: 'global',
-      show_theme_selector: false,
-      show_settings_button: true,
-      show_ambient_sound_button: true,
-      show_creative_troubles: true,
-      evolution_whatsapp_enabled: true,
-      show_landing_creator: true,
-      show_landing_sensations: true,
-      show_landing_features: true,
-      show_landing_security: true,
-      show_landing_steps: true,
-      show_landing_cta: true,
-      default_theme: 'gold',
-      default_guide_name: 'Isaac',
-      default_ambient_track: '432hz',
-      default_ambient_volume: 0.20,
-      default_ambient_enabled: false,
-      default_voice_engine: 'gemini',
-      default_gemini_voice: 'Aoede',
-      default_voice_gender: 'male',
-      default_voice_rate: 0.90,
-      default_voice_pitch: 0.95,
-      default_voice_uri: '',
-      default_prefer_browser: false,
-      default_immersive_voice: false,
-    });
+    console.error('❌ Erro ao buscar parâmetros públicos do sistema:', error);
+    res.status(200).json(pickPublicSystemSettings({}));
+  }
+}
+
+/**
+ * 58b. Obter parâmetros completos avançados do sistema (Admin/Superadmin)
+ * GET /api/admin/system/settings
+ */
+export async function getAdminSystemSettings(req, res) {
+  try {
+    const full = await loadNormalizedSystemSettings();
+    res.status(200).json(full);
+  } catch (error) {
+    console.error('❌ Erro ao buscar parâmetros admin do sistema:', error);
+    res.status(200).json(pickPublicSystemSettings({}));
   }
 }
 
@@ -2737,6 +2770,7 @@ export async function updateSystemSettings(req, res) {
     }
 
     invalidateCache('system:settings');
+    invalidateCache('system:settings:public');
     invalidateEdsonVoiceCache();
     prewarmDemoVoice().catch(() => {});
     res.status(200).json(data);

@@ -325,16 +325,45 @@ async function generateOpenAIAudio(text) {
   };
 }
 
+function splitTextForTtsChunks(text, maxLen = 180) {
+  const words = String(text || '').trim().split(/\s+/);
+  const chunks = [];
+  let curr = '';
+  for (const w of words) {
+    if (!curr) {
+      curr = w.slice(0, maxLen);
+    } else if (curr.length + 1 + w.length <= maxLen) {
+      curr += ' ' + w;
+    } else {
+      chunks.push(curr);
+      curr = w.slice(0, maxLen);
+    }
+  }
+  if (curr) chunks.push(curr);
+  return chunks;
+}
+
 async function generateFallbackAudio(text) {
   console.log('🎙️ [Neural Speech Fallback] Gerando áudio via Google TTS Fallback...');
-  const googleTTS = await import('google-tts-api');
-  const chunks = await googleTTS.getAllAudioBase64(text, {
-    lang: 'pt',
-    slow: false,
-    timeout: 10000,
-    splitPunct: '.,!?:;...',
-  });
-  const buffers = chunks.map((c) => Buffer.from(c.base64, 'base64'));
+  const chunks = splitTextForTtsChunks(text, 180);
+  const buffers = [];
+  for (const chunk of chunks) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=pt&client=tw-ob`;
+      const resp = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        throw new Error(`Google TTS HTTP ${resp.status}`);
+      }
+      buffers.push(Buffer.from(await resp.arrayBuffer()));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   return {
     buffer: Buffer.concat(buffers),
     contentType: 'audio/mpeg',
