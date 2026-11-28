@@ -9,7 +9,7 @@ export async function fetchWhatsWebBootstrapApi() {
   return data;
 }
 
-export async function fetchWhatsWebMessagesApi(jid, limit = 60) {
+export async function fetchWhatsWebMessagesApi(jid, limit = 80) {
   const res = await authFetch(
     `${BACKEND_URL}/api/superadmin/whatsapp/chats/${encodeURIComponent(jid)}/messages?limit=${limit}`
   );

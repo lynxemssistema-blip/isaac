@@ -28,7 +28,7 @@ router.get('/superadmin/whatsapp/bootstrap', async (req, res) => {
 router.get('/superadmin/whatsapp/chats/:jid/messages', async (req, res) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-    const messages = await getSuperAdminWhatsWebMessages(req.params.jid, req.query?.limit || 60);
+    const messages = await getSuperAdminWhatsWebMessages(req.params.jid, req.query?.limit || 80);
     return res.status(200).json({ messages });
   } catch (err) {
     console.error('❌ [GET /api/superadmin/whatsapp/chats/:jid/messages]:', err.message);
@@ -81,6 +81,10 @@ router.post('/superadmin/whatsapp/messages/send', async (req, res) => {
       text: req.body?.text,
       imageUrl: req.body?.imageUrl,
       audioBase64: req.body?.audioBase64,
+      mediaBase64: req.body?.mediaBase64,
+      mediaType: req.body?.mediaType,
+      mimeType: req.body?.mimeType,
+      fileName: req.body?.fileName,
       caption: req.body?.caption,
     });
     return res.status(200).json(result);

@@ -56,69 +56,412 @@ function normalizeAttendanceTuple({ aiEnabled, humanEnabled, mode } = {}) {
   };
 }
 
-function extractMessageContentFromRecord(rec = {}) {
+const mediaMemoryCache = new Map();
+const MEDIA_CACHE_MAX_ENTRIES = 100;
+const MEDIA_CACHE_TTL_MS = 30 * 60 * 1000;
+const MEDIA_CACHE_MAX_BYTES = 6 * 1024 * 1024;
+
+function toMediaCacheKey(key = {}) {
+  return `${key.remoteJid || ''}:${key.fromMe ? '1' : '0'}:${key.id || ''}`;
+}
+
+function getCachedMedia(cacheKey) {
+  const entry = mediaMemoryCache.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() - entry.cachedAt > MEDIA_CACHE_TTL_MS) {
+    mediaMemoryCache.delete(cacheKey);
+    return null;
+  }
+  // Atualiza ordem LRU
+  mediaMemoryCache.delete(cacheKey);
+  mediaMemoryCache.set(cacheKey, entry);
+  return entry.value;
+}
+
+function setCachedMedia(cacheKey, value) {
+  const b64Len = value?.base64?.length || 0;
+  if (!cacheKey || !b64Len || Math.floor(b64Len * 0.75) > MEDIA_CACHE_MAX_BYTES) return;
+  if (mediaMemoryCache.has(cacheKey)) {
+    mediaMemoryCache.delete(cacheKey);
+  } else if (mediaMemoryCache.size >= MEDIA_CACHE_MAX_ENTRIES) {
+    const oldestKey = mediaMemoryCache.keys().next().value;
+    if (oldestKey) mediaMemoryCache.delete(oldestKey);
+  }
+  mediaMemoryCache.set(cacheKey, { cachedAt: Date.now(), value });
+}
+
+function normalizeBinaryToBase64(val) {
+  if (!val) return '';
+  if (typeof val === 'string') {
+    return val.replace(/^data:[^;]+;base64,/, '').trim();
+  }
+  if (Buffer.isBuffer(val)) {
+    return val.toString('base64');
+  }
+  if (val instanceof Uint8Array) {
+    return Buffer.from(val).toString('base64');
+  }
+  if (typeof val === 'object') {
+    if (val.type === 'Buffer' && Array.isArray(val.data)) {
+      return Buffer.from(val.data).toString('base64');
+    }
+    if (Array.isArray(val)) {
+      return Buffer.from(val).toString('base64');
+    }
+    const keys = Object.keys(val);
+    if (keys.length > 0 && keys.every((k) => /^\d+$/.test(k))) {
+      const len = keys.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = Number(val[i] ?? val[String(i)] ?? 0);
+      }
+      return Buffer.from(bytes).toString('base64');
+    }
+  }
+  return '';
+}
+
+function normalizeWaveform(raw) {
+  if (!raw) return null;
+  let bytes = null;
+  if (typeof raw === 'string') {
+    try {
+      bytes = Buffer.from(raw.replace(/^data:[^;]+;base64,/, ''), 'base64');
+    } catch {
+      bytes = null;
+    }
+  } else if (Buffer.isBuffer(raw) || raw instanceof Uint8Array) {
+    bytes = raw;
+  } else if (raw?.type === 'Buffer' && Array.isArray(raw.data)) {
+    bytes = raw.data;
+  } else if (Array.isArray(raw)) {
+    bytes = raw;
+  } else if (typeof raw === 'object') {
+    const keys = Object.keys(raw);
+    if (keys.length > 0 && keys.every((k) => /^\d+$/.test(k))) {
+      bytes = keys.sort((a, b) => Number(a) - Number(b)).map((k) => Number(raw[k] || 0));
+    }
+  }
+  if (!bytes || !bytes.length) return null;
+
+  const targetBars = 34;
+  const out = [];
+  for (let i = 0; i < targetBars; i++) {
+    const idx = Math.min(bytes.length - 1, Math.floor((i / targetBars) * bytes.length));
+    const v = Number(bytes[idx] || 0);
+    out.push(Math.max(0, Math.min(100, Math.round(v > 100 ? (v / 255) * 100 : v))));
+  }
+  return out;
+}
+
+function unwrapMessageContainer(msgObj = {}) {
+  let curr = msgObj && typeof msgObj === 'object' ? msgObj : {};
+  for (let i = 0; i < 4; i++) {
+    if (curr?.ephemeralMessage?.message) {
+      curr = curr.ephemeralMessage.message;
+    } else if (curr?.viewOnceMessage?.message) {
+      curr = curr.viewOnceMessage.message;
+    } else if (curr?.viewOnceMessageV2?.message) {
+      curr = curr.viewOnceMessageV2.message;
+    } else if (curr?.viewOnceMessageV2Extension?.message) {
+      curr = curr.viewOnceMessageV2Extension.message;
+    } else if (curr?.documentWithCaptionMessage?.message) {
+      curr = curr.documentWithCaptionMessage.message;
+    } else if (curr?.editedMessage?.message?.protocolMessage?.editedMessage) {
+      curr = curr.editedMessage.message.protocolMessage.editedMessage;
+    } else if (curr?.editedMessage?.message) {
+      curr = curr.editedMessage.message;
+    } else {
+      break;
+    }
+  }
+  return curr;
+}
+
+function extractPhoneFromVcard(vcard = '') {
+  const match = String(vcard || '').match(/TEL[^:]*:([^\r\n]+)/i);
+  return match ? match[1].trim() : '';
+}
+
+function extractQuotedInfo(rec = {}, unwrapped = {}) {
+  const contextInfo =
+    rec?.contextInfo ||
+    unwrapped?.extendedTextMessage?.contextInfo ||
+    unwrapped?.imageMessage?.contextInfo ||
+    unwrapped?.audioMessage?.contextInfo ||
+    unwrapped?.videoMessage?.contextInfo ||
+    unwrapped?.documentMessage?.contextInfo ||
+    unwrapped?.stickerMessage?.contextInfo ||
+    null;
+
+  if (!contextInfo?.quotedMessage) return null;
+  const qUnwrapped = unwrapMessageContainer(contextInfo.quotedMessage);
+  let qType = 'text';
+  let qText = '';
+
+  if (qUnwrapped?.conversation) {
+    qText = qUnwrapped.conversation;
+  } else if (qUnwrapped?.extendedTextMessage?.text) {
+    qText = qUnwrapped.extendedTextMessage.text;
+  } else if (qUnwrapped?.imageMessage) {
+    qType = 'image';
+    qText = qUnwrapped.imageMessage.caption ? `📷 ${qUnwrapped.imageMessage.caption}` : '📷 Foto';
+  } else if (qUnwrapped?.audioMessage) {
+    qType = 'audio';
+    qText = '🎤 Áudio';
+  } else if (qUnwrapped?.videoMessage) {
+    qType = 'video';
+    qText = qUnwrapped.videoMessage.caption ? `🎥 ${qUnwrapped.videoMessage.caption}` : '🎥 Vídeo';
+  } else if (qUnwrapped?.documentMessage) {
+    qType = 'document';
+    qText = `📄 ${qUnwrapped.documentMessage.fileName || 'Documento'}`;
+  } else if (qUnwrapped?.stickerMessage) {
+    qType = 'sticker';
+    qText = '💟 Figurinha';
+  } else {
+    qText = '[Mensagem]';
+  }
+
+  return {
+    id: contextInfo.stanzaId || null,
+    participant: contextInfo.participant || null,
+    messageType: qType,
+    text: String(qText || '').slice(0, 260),
+  };
+}
+
+export function extractMessageContentFromRecord(rec = {}) {
   const msgObj = rec?.message || {};
-  const unwrapped = msgObj?.ephemeralMessage?.message || msgObj?.viewOnceMessage?.message || msgObj;
+  const unwrapped = unwrapMessageContainer(msgObj);
+  const quoted = extractQuotedInfo(rec, unwrapped);
 
   if (unwrapped?.conversation) {
-    return { messageType: 'text', text: unwrapped.conversation, caption: '', hasMedia: false };
-  }
-  if (unwrapped?.extendedTextMessage?.text) {
     return {
       messageType: 'text',
-      text: unwrapped.extendedTextMessage.text,
+      text: unwrapped.conversation,
       caption: '',
+      previewText: unwrapped.conversation,
       hasMedia: false,
+      mediaMeta: null,
+      quoted,
+      location: null,
+      contactCard: null,
+      reaction: null,
+    };
+  }
+  if (unwrapped?.extendedTextMessage?.text) {
+    const txt = unwrapped.extendedTextMessage.text;
+    return {
+      messageType: 'text',
+      text: txt,
+      caption: '',
+      previewText: txt,
+      hasMedia: false,
+      mediaMeta: null,
+      quoted,
+      location: null,
+      contactCard: null,
+      reaction: null,
     };
   }
   if (unwrapped?.imageMessage) {
+    const img = unwrapped.imageMessage;
+    const caption = img.caption || '';
+    const thumbB64 = normalizeBinaryToBase64(img.jpegThumbnail);
     return {
       messageType: 'image',
-      text: unwrapped.imageMessage.caption || '',
-      caption: unwrapped.imageMessage.caption || '',
+      text: caption,
+      caption,
+      previewText: caption ? `📷 ${caption}` : '📷 Foto',
       hasMedia: true,
+      mediaMeta: {
+        mimetype: img.mimetype || 'image/jpeg',
+        fileLength: Number(img.fileLength || 0) || null,
+        width: Number(img.width || 0) || null,
+        height: Number(img.height || 0) || null,
+        thumbnailDataUrl: thumbB64 ? `data:image/jpeg;base64,${thumbB64}` : null,
+      },
+      quoted,
+      location: null,
+      contactCard: null,
+      reaction: null,
     };
   }
   if (unwrapped?.audioMessage) {
+    const aud = unwrapped.audioMessage;
+    const isPtt = Boolean(aud.ptt);
     return {
       messageType: 'audio',
-      text: '[Mensagem de áudio]',
+      text: '',
       caption: '',
+      previewText: isPtt ? '🎤 Mensagem de voz' : '🎵 Áudio',
       hasMedia: true,
+      mediaMeta: {
+        mimetype: aud.mimetype || 'audio/ogg; codecs=opus',
+        seconds: Number(aud.seconds || 0) || 0,
+        ptt: isPtt,
+        fileLength: Number(aud.fileLength || 0) || null,
+        waveform: normalizeWaveform(aud.waveform),
+      },
+      quoted,
+      location: null,
+      contactCard: null,
+      reaction: null,
     };
   }
   if (unwrapped?.videoMessage) {
+    const vid = unwrapped.videoMessage;
+    const caption = vid.caption || '';
+    const thumbB64 = normalizeBinaryToBase64(vid.jpegThumbnail);
     return {
       messageType: 'video',
-      text: unwrapped.videoMessage.caption || '[Vídeo]',
-      caption: unwrapped.videoMessage.caption || '',
+      text: caption,
+      caption,
+      previewText: caption ? `🎥 ${caption}` : '🎥 Vídeo',
       hasMedia: true,
+      mediaMeta: {
+        mimetype: vid.mimetype || 'video/mp4',
+        seconds: Number(vid.seconds || 0) || 0,
+        fileLength: Number(vid.fileLength || 0) || null,
+        gifPlayback: Boolean(vid.gifPlayback),
+        thumbnailDataUrl: thumbB64 ? `data:image/jpeg;base64,${thumbB64}` : null,
+      },
+      quoted,
+      location: null,
+      contactCard: null,
+      reaction: null,
     };
   }
   if (unwrapped?.documentMessage) {
+    const doc = unwrapped.documentMessage;
+    const caption = doc.caption || '';
+    const fileName = doc.fileName || doc.title || 'Documento';
+    const thumbB64 = normalizeBinaryToBase64(doc.jpegThumbnail);
     return {
       messageType: 'document',
-      text: unwrapped.documentMessage.fileName || unwrapped.documentMessage.title || '[Documento]',
-      caption: unwrapped.documentMessage.caption || '',
+      text: caption,
+      caption,
+      previewText: `📄 ${fileName}`,
       hasMedia: true,
+      mediaMeta: {
+        mimetype: doc.mimetype || 'application/octet-stream',
+        fileName,
+        title: doc.title || fileName,
+        fileLength: Number(doc.fileLength || 0) || null,
+        pageCount: Number(doc.pageCount || 0) || null,
+        thumbnailDataUrl: thumbB64 ? `data:image/jpeg;base64,${thumbB64}` : null,
+      },
+      quoted,
+      location: null,
+      contactCard: null,
+      reaction: null,
     };
   }
   if (unwrapped?.stickerMessage) {
-    return { messageType: 'sticker', text: '[Figurinha]', caption: '', hasMedia: false };
-  }
-  if (unwrapped?.reactionMessage?.text) {
+    const st = unwrapped.stickerMessage;
     return {
-      messageType: 'text',
-      text: `Reagiu com ${unwrapped.reactionMessage.text}`,
+      messageType: 'sticker',
+      text: '',
       caption: '',
-      hasMedia: false,
+      previewText: '💟 Figurinha',
+      hasMedia: true,
+      mediaMeta: {
+        mimetype: st.mimetype || 'image/webp',
+        isAnimated: Boolean(st.isAnimated),
+      },
+      quoted,
+      location: null,
+      contactCard: null,
+      reaction: null,
     };
   }
+  if (unwrapped?.locationMessage || unwrapped?.liveLocationMessage) {
+    const loc = unwrapped.locationMessage || unwrapped.liveLocationMessage;
+    const label = loc.name || loc.address || '';
+    return {
+      messageType: 'location',
+      text: label,
+      caption: '',
+      previewText: label ? `📍 ${label}` : '📍 Localização',
+      hasMedia: false,
+      mediaMeta: null,
+      quoted,
+      location: {
+        lat: Number(loc.degreesLatitude || 0),
+        lng: Number(loc.degreesLongitude || 0),
+        name: loc.name || '',
+        address: loc.address || '',
+      },
+      contactCard: null,
+      reaction: null,
+    };
+  }
+  if (unwrapped?.contactMessage || unwrapped?.contactsArrayMessage) {
+    const contactObj =
+      unwrapped.contactMessage || unwrapped.contactsArrayMessage?.contacts?.[0] || {};
+    const displayName = contactObj.displayName || 'Contato';
+    const vcard = contactObj.vcard || '';
+    return {
+      messageType: 'contact',
+      text: displayName,
+      caption: '',
+      previewText: `👤 Contato: ${displayName}`,
+      hasMedia: false,
+      mediaMeta: null,
+      quoted,
+      location: null,
+      contactCard: {
+        displayName,
+        vcard,
+        phone: extractPhoneFromVcard(vcard),
+      },
+      reaction: null,
+    };
+  }
+  if (unwrapped?.reactionMessage) {
+    const r = unwrapped.reactionMessage;
+    return {
+      messageType: 'reaction',
+      text: r.text || '',
+      caption: '',
+      previewText: r.text ? `Reagiu com ${r.text}` : '',
+      hasMedia: false,
+      mediaMeta: null,
+      quoted: null,
+      location: null,
+      contactCard: null,
+      reaction: {
+        targetMessageId: r.key?.id || null,
+        emoji: r.text || '',
+      },
+    };
+  }
+  if (unwrapped?.protocolMessage && Number(unwrapped.protocolMessage.type) === 0) {
+    return {
+      messageType: 'revoked',
+      text: 'Esta mensagem foi apagada',
+      caption: '',
+      previewText: '🚫 Mensagem apagada',
+      hasMedia: false,
+      mediaMeta: null,
+      quoted: null,
+      location: null,
+      contactCard: null,
+      reaction: null,
+    };
+  }
+
   return {
     messageType: rec?.messageType || 'other',
     text: '[Mensagem]',
     caption: '',
+    previewText: '[Mensagem]',
     hasMedia: false,
+    mediaMeta: null,
+    quoted,
+    location: null,
+    contactCard: null,
+    reaction: null,
   };
 }
 
@@ -351,7 +694,8 @@ export async function getSuperAdminWhatsWebBootstrap() {
       humanEnabled: baseAtt.humanEnabled,
       attendanceMode: baseAtt.attendanceMode,
       groupIds: matched?.groupIds || [],
-      lastMessageText: parsedLast?.text || '',
+      lastMessageText: parsedLast?.previewText || parsedLast?.text || '',
+      lastMessageType: parsedLast?.messageType || 'text',
       lastMessageFromMe: Boolean(rawChat?.lastMessage?.key?.fromMe),
       lastMessageAt,
       unreadCount: Number(rawChat?.unreadCount || 0),
@@ -403,42 +747,61 @@ export async function getSuperAdminWhatsWebBootstrap() {
   };
 }
 
-export async function getSuperAdminWhatsWebMessages(rawJid, limit = 60) {
+export async function getSuperAdminWhatsWebMessages(rawJid, limit = 80) {
   const cfg = getEvoApiCfg();
   const targetJid = toDirectJid(rawJid);
   if (!targetJid) throw new Error('JID inválido.');
 
-  const safeLimit = Math.max(10, Math.min(150, Number(limit) || 60));
+  const safeLimit = Math.max(10, Math.min(250, Number(limit) || 80));
   let normalized = [];
+  const rawReactions = [];
 
   try {
     const evoResp = await evolutionPostJson(
       `/chat/findMessages/${encodeURIComponent(cfg.instanceName)}`,
       { where: { key: { remoteJid: targetJid } }, limit: safeLimit },
-      9000
+      10000
     );
     const records = Array.isArray(evoResp)
       ? evoResp
       : evoResp?.messages?.records || evoResp?.records || [];
 
-    normalized = records.map((rec) => {
+    for (const rec of records) {
       const content = extractMessageContentFromRecord(rec);
       const tsSec = Number(rec?.messageTimestamp || 0);
       const tsMs = tsSec > 1e12 ? tsSec : tsSec * 1000;
-      return {
+      const fromMe = Boolean(rec?.key?.fromMe);
+
+      if (content.messageType === 'reaction' && content.reaction?.targetMessageId) {
+        rawReactions.push({
+          targetMessageId: content.reaction.targetMessageId,
+          emoji: content.reaction.emoji || '',
+          fromMe,
+          timestampMs: tsMs || Date.now(),
+        });
+        continue;
+      }
+
+      normalized.push({
         id: rec?.key?.id || rec?.id || `${targetJid}-${tsMs}-${Math.random()}`,
-        fromMe: Boolean(rec?.key?.fromMe),
+        fromMe,
         pushName: rec?.pushName || '',
         messageType: content.messageType,
         text: content.text,
         caption: content.caption,
+        previewText: content.previewText,
         hasMedia: content.hasMedia,
         mediaKey: content.hasMedia ? rec?.key || null : null,
+        mediaMeta: content.mediaMeta,
+        quoted: content.quoted,
+        location: content.location,
+        contactCard: content.contactCard,
+        reactions: [],
         timestampMs: tsMs || Date.now(),
         timestampIso: new Date(tsMs || Date.now()).toISOString(),
         status: rec?.status || null,
-      };
-    });
+      });
+    }
   } catch {
     normalized = [];
   }
@@ -453,26 +816,65 @@ export async function getSuperAdminWhatsWebMessages(rawJid, limit = 60) {
       .limit(safeLimit);
 
     normalized = (evRows || [])
-      .filter((r) => r.message_text)
-      .map((r) => ({
-        id: r.payload?.key?.id || r.id,
-        fromMe: Boolean(r.from_me),
-        pushName: r.payload?.pushName || '',
-        messageType: 'text',
-        text: r.message_text,
-        caption: '',
-        hasMedia: false,
-        mediaKey: null,
-        timestampMs: new Date(r.created_at).getTime(),
-        timestampIso: r.created_at,
-        status: null,
-      }));
+      .filter((r) => r.message_text || r.payload?.messageType)
+      .map((r) => {
+        const rawType = String(r.payload?.messageType || 'text').toLowerCase();
+        let messageType = 'text';
+        if (rawType.includes('image')) messageType = 'image';
+        else if (rawType.includes('audio')) messageType = 'audio';
+        else if (rawType.includes('video')) messageType = 'video';
+        else if (rawType.includes('document')) messageType = 'document';
+        else if (rawType.includes('sticker')) messageType = 'sticker';
+
+        const keyObj = r.payload?.key?.id ? r.payload.key : null;
+        const hasMedia =
+          messageType !== 'text' && Boolean(keyObj);
+
+        const caption = r.payload?.caption || '';
+        const text =
+          messageType === 'audio' || messageType === 'sticker'
+            ? ''
+            : caption || r.message_text || '';
+
+        return {
+          id: keyObj?.id || r.id,
+          fromMe: Boolean(r.from_me),
+          pushName: r.payload?.pushName || '',
+          messageType,
+          text,
+          caption,
+          previewText: r.message_text || caption || '',
+          hasMedia,
+          mediaKey: hasMedia ? keyObj : null,
+          mediaMeta: r.payload?.mediaMeta || null,
+          quoted: null,
+          location: null,
+          contactCard: null,
+          reactions: [],
+          timestampMs: new Date(r.created_at).getTime(),
+          timestampIso: r.created_at,
+          status: r.payload?.status || null,
+        };
+      });
   }
 
   // Deduplica por id e ordena em ordem cronológica ascendente
   const uniqueMap = new Map();
   for (const item of normalized) {
     uniqueMap.set(item.id, item);
+  }
+
+  // Aplica reações às respectivas mensagens alvo (última reação por lado fromMe vence)
+  if (rawReactions.length > 0) {
+    rawReactions.sort((a, b) => a.timestampMs - b.timestampMs);
+    for (const react of rawReactions) {
+      const target = uniqueMap.get(react.targetMessageId);
+      if (!target) continue;
+      target.reactions = (target.reactions || []).filter((x) => x.fromMe !== react.fromMe);
+      if (react.emoji) {
+        target.reactions.push({ emoji: react.emoji, fromMe: react.fromMe });
+      }
+    }
   }
 
   return Array.from(uniqueMap.values()).sort((a, b) => a.timestampMs - b.timestampMs);
@@ -483,19 +885,27 @@ export async function getSuperAdminWhatsWebMedia({ key } = {}) {
   if (!key || !key.id) {
     throw new Error('Chave da mensagem necessária para carregar a mídia.');
   }
+  const cacheKey = toMediaCacheKey(key);
+  const cached = getCachedMedia(cacheKey);
+  if (cached) return cached;
+
   const resp = await evolutionPostJson(
     `/chat/getBase64FromMediaMessage/${encodeURIComponent(cfg.instanceName)}`,
     { message: { key }, convertToMp4: false },
-    12000
+    15000
   );
   const cleanB64 = String(resp?.base64 || '').replace(/^data:[^;]+;base64,/, '');
   if (!cleanB64) {
     throw new Error('Mídia indisponível na Evolution API.');
   }
-  return {
+  const result = {
     base64: cleanB64,
     mimetype: resp?.mimetype || 'application/octet-stream',
+    fileName: resp?.fileName || null,
+    mediaType: resp?.mediaType || null,
   };
+  setCachedMedia(cacheKey, result);
+  return result;
 }
 
 export async function setSuperAdminContactAttendance({
@@ -576,11 +986,90 @@ export async function setSuperAdminContactGroups({ jidOrId, groupIds = [] } = {}
   };
 }
 
+async function sendWhatsAppMediaBase64Safe({
+  jidOrNumber,
+  mediaType,
+  mimeType,
+  fileName,
+  mediaBase64,
+  caption = '',
+}) {
+  const cfg = getEvoApiCfg();
+  if (!cfg.apiKey) {
+    throw new Error('EVOLUTION_API_KEY não configurada no servidor.');
+  }
+  const cleanB64 = String(mediaBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+  const decodedBytes = Math.floor(cleanB64.length * 0.75);
+  if (!cleanB64 || decodedBytes < 16) {
+    throw new Error('Arquivo de mídia inválido ou vazio.');
+  }
+  if (decodedBytes > 20 * 1024 * 1024) {
+    throw new Error('Arquivo excede o limite de 20 MB para envio via WhatsApp.');
+  }
+
+  const safeType = ['image', 'video', 'document'].includes(mediaType) ? mediaType : 'document';
+  const defaultMimes = {
+    image: 'image/jpeg',
+    video: 'video/mp4',
+    document: 'application/pdf',
+  };
+  const defaultNames = {
+    image: `isaac-img-${Date.now()}.jpg`,
+    video: `isaac-video-${Date.now()}.mp4`,
+    document: `documento-${Date.now()}.pdf`,
+  };
+
+  const resp = await fetch(
+    `${cfg.baseUrl}/message/sendMedia/${encodeURIComponent(cfg.instanceName)}`,
+    {
+      method: 'POST',
+      headers: {
+        apikey: cfg.apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        number: jidOrNumber,
+        mediatype: safeType,
+        mimetype: mimeType || defaultMimes[safeType],
+        caption: caption || '',
+        media: cleanB64,
+        fileName: fileName || defaultNames[safeType],
+        delay: 1200,
+      }),
+    }
+  );
+
+  const bodyText = await resp.text();
+  if (!resp.ok) {
+    throw new Error(`Evolution sendMedia HTTP ${resp.status}: ${bodyText.slice(0, 260)}`);
+  }
+
+  let parsed = {};
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    parsed = { raw: bodyText };
+  }
+
+  const sentMsgId = parsed?.key?.id || null;
+  if (sentMsgId) registerBotSentMessageId(sentMsgId);
+
+  return {
+    messageId: sentMsgId,
+    remoteJid: parsed?.key?.remoteJid || jidOrNumber,
+    raw: parsed,
+  };
+}
+
 export async function sendSuperAdminWhatsWebMessage({
   jid,
   text = '',
   imageUrl = '',
   audioBase64 = '',
+  mediaBase64 = '',
+  mediaType = '',
+  mimeType = '',
+  fileName = '',
   caption = '',
 } = {}) {
   const targetJid = toDirectJid(jid);
@@ -595,15 +1084,53 @@ export async function sendSuperAdminWhatsWebMessage({
 
   let sendRes = null;
   let storedText = '';
+  let loggedMessageType = 'conversation';
+  let loggedCaption = null;
+  let loggedMediaMeta = null;
 
-  if (audioBase64) {
-    const cleanB64 = String(audioBase64).replace(/^data:[^;]+;base64,/, '').trim();
+  const normalizedType = String(mediaType || '').toLowerCase();
+
+  if (audioBase64 || (normalizedType === 'audio' && mediaBase64)) {
+    const cleanB64 = String(audioBase64 || mediaBase64)
+      .replace(/^data:[^;]+;base64,/, '')
+      .trim();
     const audioBuffer = Buffer.from(cleanB64, 'base64');
     if (audioBuffer.length < 32) {
       throw new Error('Áudio inválido ou muito curto.');
     }
     sendRes = await sendWhatsAppAudioSafe({ jidOrNumber: targetJid, audioBuffer });
     storedText = '[Áudio enviado pelo Admin]';
+    loggedMessageType = 'audioMessage';
+    loggedMediaMeta = { mimetype: mimeType || 'audio/ogg', ptt: true };
+  } else if (mediaBase64) {
+    const cleanCaption = String(caption || text || '').trim();
+    const safeType = ['image', 'video', 'document'].includes(normalizedType)
+      ? normalizedType
+      : 'document';
+    sendRes = await sendWhatsAppMediaBase64Safe({
+      jidOrNumber: targetJid,
+      mediaType: safeType,
+      mimeType,
+      fileName,
+      mediaBase64,
+      caption: cleanCaption,
+    });
+    loggedMessageType =
+      safeType === 'image'
+        ? 'imageMessage'
+        : safeType === 'video'
+          ? 'videoMessage'
+          : 'documentMessage';
+    loggedCaption = cleanCaption || null;
+    loggedMediaMeta = {
+      mimetype: mimeType || null,
+      fileName: fileName || null,
+    };
+    storedText =
+      safeType === 'document'
+        ? `[Documento] ${fileName || 'Arquivo'}${cleanCaption ? ` — ${cleanCaption}` : ''}`
+        : cleanCaption ||
+          (safeType === 'image' ? '[Imagem enviada pelo Admin]' : '[Vídeo enviado pelo Admin]');
   } else if (imageUrl && String(imageUrl).trim()) {
     const cleanCaption = String(caption || text || '').trim();
     sendRes = await sendWhatsAppImageSafe({
@@ -612,6 +1139,8 @@ export async function sendSuperAdminWhatsWebMessage({
       caption: cleanCaption,
       fileSeed: `whatsweb:${targetJid}:${Date.now()}`,
     });
+    loggedMessageType = 'imageMessage';
+    loggedCaption = cleanCaption || null;
     storedText = cleanCaption ? `[Imagem] ${cleanCaption}` : '[Imagem enviada pelo Admin]';
   } else {
     const cleanText = String(text || '').trim();
@@ -638,6 +1167,10 @@ export async function sendSuperAdminWhatsWebMessage({
       message_text: storedText.slice(0, 2000),
       payload: {
         source: 'whatsweb_superadmin',
+        messageType: loggedMessageType,
+        caption: loggedCaption,
+        fileName: fileName || null,
+        mediaMeta: loggedMediaMeta,
         key: { id: sendRes?.messageId || null, fromMe: true, remoteJid: targetJid },
       },
     })

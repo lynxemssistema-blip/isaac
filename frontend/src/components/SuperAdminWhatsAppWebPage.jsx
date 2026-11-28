@@ -34,7 +34,22 @@ import {
   Save,
   Volume2,
   ChevronDown,
+  Paperclip,
+  FileText,
+  Film,
+  Music,
+  Download,
+  ArrowDown,
 } from 'lucide-react';
+import {
+  WhatsWebMessageBubble,
+  WhatsWebMediaLightbox,
+  getWaDateKey,
+  formatWaDateDivider,
+  formatWaSidebarTime,
+  formatFileSize,
+  formatDuration,
+} from './WhatsWebMessageBubble';
 import {
   fetchWhatsWebBootstrapApi,
   fetchWhatsWebMessagesApi,
@@ -227,12 +242,20 @@ export default function SuperAdminWhatsAppWebPage({
   const [selectedChatJid, setSelectedChatJid] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState('');
 
-  // Chat Ativo (Mensagens + Mídias carregadas sob demanda)
+  // Chat Ativo (Mensagens + Mídias carregadas automaticamente com ObjectURL)
   const [messages, setMessages] = useState([]);
+  const [msgLimit, setMsgLimit] = useState(80);
   const [loadingMessages, setLoadingMessages] = useState(false);
-  const [loadedMediaById, setLoadedMediaById] = useState({});
-  const [loadingMediaId, setLoadingMediaId] = useState('');
+  const [mediaCache, setMediaCache] = useState({});
+  const mediaCacheRef = useRef({});
+  const objectUrlsRef = useRef([]);
+  const activeJidRef = useRef('');
+  const [lightboxItem, setLightboxItem] = useState(null);
+  const messagesContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const isNearBottomRef = useRef(true);
+  const initialScrollPendingRef = useRef(false);
+  const [showScrollToBottomBtn, setShowScrollToBottomBtn] = useState(false);
 
   // Edição inline de nome do contato
   const [editingName, setEditingName] = useState(false);
@@ -247,14 +270,22 @@ export default function SuperAdminWhatsAppWebPage({
   // Composer de Conversa Individual
   const [composerText, setComposerText] = useState('');
   const [composerImageUrl, setComposerImageUrl] = useState('');
+  const [composerAttachment, setComposerAttachment] = useState(null);
   const [sendingMsg, setSendingMsg] = useState(false);
   const [showQuickReplies, setShowQuickReplies] = useState(false);
   const [showImagePicker, setShowImagePicker] = useState(false);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const fileInputImageRef = useRef(null);
+  const fileInputVideoRef = useRef(null);
+  const fileInputDocRef = useRef(null);
+  const fileInputAudioRef = useRef(null);
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const recTimerRef = useRef(null);
+  const cancelRecordingRef = useRef(false);
 
   // Modal de Mensagens Personalizadas (Criar / Editar)
   const [customTplModal, setCustomTplModal] = useState(null);
@@ -311,33 +342,82 @@ export default function SuperAdminWhatsAppWebPage({
     }
   }, [isSuperAdmin, loadBootstrap]);
 
-  const loadChatMessages = useCallback(async (jid, { silent = false } = {}) => {
-    if (!jid) return;
-    if (!silent) setLoadingMessages(true);
-    try {
-      const list = await fetchWhatsWebMessagesApi(jid, 60);
-      setMessages(list || []);
-    } catch (err) {
-      if (!silent) setErrorMsg(err.message || 'Erro ao carregar mensagens.');
-    } finally {
-      if (!silent) setLoadingMessages(false);
+  const scrollToBottom = useCallback((behavior = 'smooth') => {
+    if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior });
+      isNearBottomRef.current = true;
+      setShowScrollToBottomBtn(false);
     }
   }, []);
 
+  const handleTimelineScroll = useCallback(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = distFromBottom < 120;
+    isNearBottomRef.current = near;
+    setShowScrollToBottomBtn(!near);
+  }, []);
+
+  const loadChatMessages = useCallback(
+    async (jid, { silent = false, limit } = {}) => {
+      if (!jid) return;
+      const targetLimit = limit || msgLimit;
+      if (!silent) setLoadingMessages(true);
+      try {
+        const list = await fetchWhatsWebMessagesApi(jid, targetLimit);
+        if (activeJidRef.current === jid) {
+          setMessages(list || []);
+        }
+      } catch (err) {
+        if (!silent) setErrorMsg(err.message || 'Erro ao carregar mensagens.');
+      } finally {
+        if (!silent) setLoadingMessages(false);
+      }
+    },
+    [msgLimit]
+  );
+
   useEffect(() => {
-    if (!selectedChatJid) return;
-    loadChatMessages(selectedChatJid);
+    activeJidRef.current = selectedChatJid;
+    if (!selectedChatJid) return undefined;
+    setMessages([]);
+    setLightboxItem(null);
+    setMsgLimit(80);
+    isNearBottomRef.current = true;
+    initialScrollPendingRef.current = true;
+    setShowScrollToBottomBtn(false);
+    loadChatMessages(selectedChatJid, { limit: 80 });
     const interval = setInterval(() => {
       loadChatMessages(selectedChatJid, { silent: true });
     }, 6500);
     return () => clearInterval(interval);
-  }, [selectedChatJid, loadChatMessages]);
+  }, [selectedChatJid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (messages.length > 0 && messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (!messages.length) return;
+    if (initialScrollPendingRef.current) {
+      initialScrollPendingRef.current = false;
+      requestAnimationFrame(() => scrollToBottom('auto'));
+      return;
     }
-  }, [messages.length, selectedChatJid]);
+    if (isNearBottomRef.current) {
+      requestAnimationFrame(() => scrollToBottom('smooth'));
+    }
+  }, [messages, scrollToBottom]);
+
+  useEffect(() => {
+    return () => {
+      objectUrlsRef.current.forEach((u) => {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          // ignore
+        }
+      });
+      objectUrlsRef.current = [];
+    };
+  }, []);
 
   // Conversa selecionada enriquecida com os dados mais recentes (chats + allContacts)
   const activeContact = useMemo(() => {
@@ -499,42 +579,162 @@ export default function SuperAdminWhatsAppWebPage({
     }
   };
 
-  const handleLoadMedia = async (msg) => {
-    if (!msg?.mediaKey || loadingMediaId) return;
-    setLoadingMediaId(msg.id);
+  const requestMediaForMessage = useCallback(async (msg, { force = false } = {}) => {
+    if (!msg?.id || !msg?.mediaKey) return;
+    const current = mediaCacheRef.current[msg.id];
+    if (current?.status === 'loading') return;
+    if (current?.status === 'loaded' && !force) return;
+
+    const loadingEntry = { status: 'loading', objectUrl: current?.objectUrl || null };
+    mediaCacheRef.current = { ...mediaCacheRef.current, [msg.id]: loadingEntry };
+    setMediaCache((prev) => ({ ...prev, [msg.id]: loadingEntry }));
+
     try {
       const res = await fetchWhatsWebMediaApi(msg.mediaKey);
-      setLoadedMediaById((prev) => ({
-        ...prev,
-        [msg.id]: `data:${res.mimetype};base64,${res.base64}`,
-      }));
-    } catch (err) {
-      setErrorMsg(err.message || 'Não foi possível carregar a mídia.');
-    } finally {
-      setLoadingMediaId('');
+      const mime = res.mimetype || msg?.mediaMeta?.mimetype || 'application/octet-stream';
+      const binStr = atob(res.base64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const objectUrl = URL.createObjectURL(blob);
+      objectUrlsRef.current.push(objectUrl);
+
+      const loadedEntry = {
+        status: 'loaded',
+        objectUrl,
+        mimetype: mime,
+        fileName: res.fileName || msg?.mediaMeta?.fileName || null,
+      };
+      mediaCacheRef.current = { ...mediaCacheRef.current, [msg.id]: loadedEntry };
+      setMediaCache((prev) => ({ ...prev, [msg.id]: loadedEntry }));
+    } catch {
+      const errEntry = { status: 'error', objectUrl: null };
+      mediaCacheRef.current = { ...mediaCacheRef.current, [msg.id]: errEntry };
+      setMediaCache((prev) => ({ ...prev, [msg.id]: errEntry }));
     }
-  };
+  }, []);
+
+  // Carrega automaticamente fotos, áudios e figurinhas da conversa (mais recentes primeiro, máx 3 simultâneos)
+  useEffect(() => {
+    const targetJid = selectedChatJid;
+    if (!targetJid || !messages.length) return undefined;
+
+    const queue = messages
+      .filter(
+        (m) =>
+          m.hasMedia &&
+          m.mediaKey &&
+          ['image', 'audio', 'sticker'].includes(m.messageType) &&
+          !mediaCacheRef.current[m.id]
+      )
+      .slice()
+      .reverse();
+
+    if (queue.length === 0) return undefined;
+
+    let cancelled = false;
+    const worker = async () => {
+      while (!cancelled && queue.length > 0) {
+        if (activeJidRef.current !== targetJid) break;
+        const nextMsg = queue.shift();
+        if (!nextMsg || mediaCacheRef.current[nextMsg.id]) continue;
+        await requestMediaForMessage(nextMsg);
+      }
+    };
+
+    const workersCount = Math.min(3, queue.length);
+    Promise.all(Array.from({ length: workersCount }, () => worker())).catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, selectedChatJid, requestMediaForMessage]);
+
+  const handleSelectLocalFile = useCallback((file, forcedType = '') => {
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorMsg('Arquivo excede o limite de 20 MB para envio no WhatsApp.');
+      return;
+    }
+
+    const mime = String(file.type || '').toLowerCase();
+    let mediaType = forcedType;
+    if (!mediaType) {
+      if (mime.startsWith('image/')) mediaType = 'image';
+      else if (mime.startsWith('video/')) mediaType = 'video';
+      else if (mime.startsWith('audio/')) mediaType = 'audio';
+      else mediaType = 'document';
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const cleanB64 = dataUrl.replace(/^data:[^;]+;base64,/, '');
+      setComposerAttachment({
+        mediaType,
+        mediaBase64: cleanB64,
+        mimeType: file.type || (mediaType === 'document' ? 'application/pdf' : 'application/octet-stream'),
+        fileName: file.name || `arquivo-${Date.now()}`,
+        fileSize: file.size || 0,
+        previewUrl: dataUrl,
+      });
+      setComposerImageUrl('');
+      setShowAttachMenu(false);
+      setShowImagePicker(false);
+    };
+    reader.readAsDataURL(file);
+  }, []);
+
+  const handleComposerPaste = useCallback(
+    (e) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+      if (imgItem) {
+        const file = imgItem.getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleSelectLocalFile(file, 'image');
+        }
+      }
+    },
+    [handleSelectLocalFile]
+  );
 
   // Envio no chat individual
   const handleSendChatMessage = async () => {
     if (!activeContact?.jid || sendingMsg) return;
-    if (!composerText.trim() && !composerImageUrl.trim()) return;
+    if (!composerText.trim() && !composerImageUrl.trim() && !composerAttachment) return;
 
     setSendingMsg(true);
     setErrorMsg('');
     try {
-      await sendWhatsWebMessageApi({
+      const payload = {
         jid: activeContact.jid,
         text: composerText.trim(),
-        imageUrl: composerImageUrl.trim(),
         caption: composerText.trim(),
-      });
+      };
+      if (composerAttachment) {
+        payload.mediaBase64 = composerAttachment.mediaBase64;
+        payload.mediaType = composerAttachment.mediaType;
+        payload.mimeType = composerAttachment.mimeType;
+        payload.fileName = composerAttachment.fileName;
+      } else if (composerImageUrl.trim()) {
+        payload.imageUrl = composerImageUrl.trim();
+      }
+
+      await sendWhatsWebMessageApi(payload);
       setComposerText('');
       setComposerImageUrl('');
+      setComposerAttachment(null);
       setShowQuickReplies(false);
       setShowImagePicker(false);
+      setShowAttachMenu(false);
+      isNearBottomRef.current = true;
       await loadChatMessages(activeContact.jid, { silent: true });
       loadBootstrap({ silent: true });
+      requestAnimationFrame(() => scrollToBottom('smooth'));
     } catch (err) {
       setErrorMsg(err.message || 'Falha ao enviar mensagem.');
     } finally {
@@ -547,6 +747,7 @@ export default function SuperAdminWhatsAppWebPage({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
+      cancelRecordingRef.current = false;
       const mr = new MediaRecorder(stream);
       mediaRecorderRef.current = mr;
 
@@ -556,6 +757,10 @@ export default function SuperAdminWhatsAppWebPage({
 
       mr.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (cancelRecordingRef.current) {
+          audioChunksRef.current = [];
+          return;
+        }
         const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
         if (targetMode === 'group') {
           setGrpAudioBlob(blob);
@@ -570,8 +775,10 @@ export default function SuperAdminWhatsAppWebPage({
               r.readAsDataURL(blob);
             });
             await sendWhatsWebMessageApi({ jid: activeContact.jid, audioBase64: b64 });
+            isNearBottomRef.current = true;
             await loadChatMessages(activeContact.jid, { silent: true });
             loadBootstrap({ silent: true });
+            requestAnimationFrame(() => scrollToBottom('smooth'));
           } catch (err) {
             setErrorMsg(err.message || 'Falha ao enviar áudio.');
           } finally {
@@ -591,8 +798,19 @@ export default function SuperAdminWhatsAppWebPage({
 
   const stopAudioRecording = () => {
     if (mediaRecorderRef.current && isRecordingAudio) {
+      cancelRecordingRef.current = false;
       mediaRecorderRef.current.stop();
       setIsRecordingAudio(false);
+      clearInterval(recTimerRef.current);
+    }
+  };
+
+  const cancelAudioRecording = () => {
+    if (mediaRecorderRef.current && isRecordingAudio) {
+      cancelRecordingRef.current = true;
+      mediaRecorderRef.current.stop();
+      setIsRecordingAudio(false);
+      setRecordingSec(0);
       clearInterval(recTimerRef.current);
     }
   };
@@ -1135,14 +1353,16 @@ export default function SuperAdminWhatsAppWebPage({
                           {c.countryFlag} {c.displayName}
                         </span>
                         <span className="text-[10px] opacity-60 shrink-0">
-                          {formatShortTime(c.lastMessageAt)}
+                          {formatWaSidebarTime(c.lastMessageAt)}
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] opacity-70 truncate">
-                          {c.lastMessageFromMe ? 'Você: ' : ''}
-                          {c.lastMessageText || c.formattedPhone}
+                        <span className="text-[11px] opacity-70 truncate flex items-center gap-1">
+                          {c.lastMessageFromMe && (
+                            <CheckCheck className="w-3.5 h-3.5 opacity-70 shrink-0 inline" />
+                          )}
+                          <span className="truncate">{c.lastMessageText || c.formattedPhone}</span>
                         </span>
                         {c.unreadCount > 0 && (
                           <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold shrink-0">
@@ -1186,16 +1406,41 @@ export default function SuperAdminWhatsAppWebPage({
         {/* PAINEL DIREITO: CONVERSA INDIVIDUAL OU SALA DO GRUPO         */}
         {/* ============================================================ */}
         <main
+          onDragOver={(e) => {
+            if (!selectedChatJid || !activeContact?.humanEnabled) return;
+            e.preventDefault();
+            setIsDraggingFile(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget)) return;
+            setIsDraggingFile(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDraggingFile(false);
+            if (!selectedChatJid || !activeContact?.humanEnabled) return;
+            const file = e.dataTransfer?.files?.[0];
+            if (file) handleSelectLocalFile(file);
+          }}
           className={`${
             hasOpenConversation ? 'flex' : 'hidden md:flex'
-          } flex-1 flex-col min-w-0 min-h-0 relative`}
+          } flex-1 flex-col min-w-0 min-h-0 relative ${
+            darkTheme ? 'bg-[#0b141a]' : 'bg-[#efeae2]'
+          }`}
           style={{
             backgroundImage: darkTheme
-              ? 'radial-gradient(rgba(255,255,255,0.03) 1px, transparent 0)'
-              : 'radial-gradient(rgba(0,0,0,0.04) 1px, transparent 0)',
+              ? 'radial-gradient(rgba(255,255,255,0.035) 1px, transparent 0)'
+              : 'radial-gradient(rgba(17,27,33,0.06) 1px, transparent 0)',
             backgroundSize: '20px 20px',
           }}
         >
+          {isDraggingFile && selectedChatJid && (
+            <div className="absolute inset-0 z-40 bg-emerald-950/80 backdrop-blur-xs border-2 border-dashed border-emerald-400 flex flex-col items-center justify-center gap-2 text-white pointer-events-none">
+              <Paperclip className="w-10 h-10 text-emerald-400" />
+              <div className="text-base font-bold">Solte a mídia ou documento aqui para anexar</div>
+              <div className="text-xs text-emerald-200">Imagens, Vídeos, Áudios ou PDFs (até 20 MB)</div>
+            </div>
+          )}
           {/* ESTADO VAZIO INICIAL */}
           {!selectedChatJid && !selectedGroupId && (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
@@ -1446,8 +1691,12 @@ export default function SuperAdminWhatsAppWebPage({
                 </div>
               </header>
 
-              {/* LINHA DO TEMPO DE MENSAGENS */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-2.5">
+              {/* LINHA DO TEMPO DE MENSAGENS (ESTILO WHATSAPP WEB) */}
+              <div
+                ref={messagesContainerRef}
+                onScroll={handleTimelineScroll}
+                className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-10 py-4 relative"
+              >
                 {loadingMessages && messages.length === 0 ? (
                   <div className="py-12 text-center text-xs opacity-60">
                     <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-500" />
@@ -1458,65 +1707,146 @@ export default function SuperAdminWhatsAppWebPage({
                     Nenhuma mensagem recente encontrada neste histórico. Envie a primeira mensagem abaixo!
                   </div>
                 ) : (
-                  messages.map((m) => {
-                    const loadedSrc = loadedMediaById[m.id];
-                    const isOut = Boolean(m.fromMe);
-                    const bubbleCls = isOut
-                      ? darkTheme
-                        ? 'bg-[#005c4b] text-[#e9edef] rounded-tr-xs'
-                        : 'bg-[#d9fdd3] text-[#111b21] rounded-tr-xs'
-                      : darkTheme
-                        ? 'bg-[#202c33] text-[#e9edef] rounded-tl-xs'
-                        : 'bg-white text-[#111b21] rounded-tl-xs';
-
-                    return (
-                      <div
-                        key={m.id}
-                        className={`flex ${isOut ? 'justify-end' : 'justify-start'}`}
-                      >
-                        <div className={`max-w-[82%] sm:max-w-[68%] rounded-2xl px-3 py-2 shadow-xs space-y-1.5 ${bubbleCls}`}>
-                          {m.hasMedia && loadedSrc && m.messageType === 'image' && (
-                            <img src={loadedSrc} alt="Mídia" className="rounded-xl max-h-64 object-cover" />
-                          )}
-                          {m.hasMedia && loadedSrc && m.messageType === 'audio' && (
-                            <audio controls src={loadedSrc} className="max-w-[240px]" />
-                          )}
-                          {m.hasMedia && !loadedSrc && m.mediaKey && (
-                            <button
-                              type="button"
-                              disabled={loadingMediaId === m.id}
-                              onClick={() => handleLoadMedia(m)}
-                              className="px-2.5 py-1 rounded-lg bg-black/20 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {loadingMediaId === m.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Volume2 className="w-3.5 h-3.5" />
-                              )}
-                              <span>Carregar {m.messageType === 'audio' ? 'Áudio' : 'Mídia'}</span>
-                            </button>
-                          )}
-
-                          <div className="text-[13px] leading-snug whitespace-pre-wrap break-words">
-                            {m.text.split('\n').map((line, i) => (
-                              <div key={i}>{line === '' ? <div className="h-2" /> : formatWaInline(line, darkTheme)}</div>
-                            ))}
-                          </div>
-
-                          <div className="flex items-center justify-end gap-1 text-[10px] opacity-70">
-                            <span>{formatShortTime(m.timestampIso)}</span>
-                            {isOut && <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />}
-                          </div>
-                        </div>
+                  <div className="max-w-4xl mx-auto">
+                    {messages.length >= msgLimit && msgLimit < 240 && (
+                      <div className="flex justify-center mb-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextLim = Math.min(240, msgLimit + 60);
+                            setMsgLimit(nextLim);
+                            loadChatMessages(selectedChatJid, { limit: nextLim });
+                          }}
+                          className={`px-3.5 py-1.5 rounded-full text-[11px] font-semibold shadow-xs cursor-pointer transition ${
+                            darkTheme
+                              ? 'bg-[#182229] text-emerald-300 hover:bg-[#202c33]'
+                              : 'bg-white text-emerald-700 hover:bg-stone-50'
+                          }`}
+                        >
+                          Carregar mensagens anteriores
+                        </button>
                       </div>
-                    );
-                  })
+                    )}
+
+                    {messages.map((m, idx) => {
+                      const prev = idx > 0 ? messages[idx - 1] : null;
+                      const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+                      const currDayKey = getWaDateKey(m.timestampIso);
+                      const prevDayKey = prev ? getWaDateKey(prev.timestampIso) : '';
+                      const nextDayKey = next ? getWaDateKey(next.timestampIso) : '';
+                      const showDateDivider = currDayKey && currDayKey !== prevDayKey;
+                      const isFirstInGroup =
+                        !prev || showDateDivider || Boolean(prev.fromMe) !== Boolean(m.fromMe);
+                      const isLastInGroup =
+                        !next ||
+                        (nextDayKey && nextDayKey !== currDayKey) ||
+                        Boolean(next.fromMe) !== Boolean(m.fromMe);
+
+                      return (
+                        <React.Fragment key={m.id}>
+                          {showDateDivider && (
+                            <div className="flex justify-center my-3 sticky top-1 z-10 pointer-events-none">
+                              <span
+                                className={`px-3 py-1 rounded-lg text-[11px] font-semibold uppercase tracking-wide shadow-xs ${
+                                  darkTheme
+                                    ? 'bg-[#182229]/95 text-[#8696a0]'
+                                    : 'bg-white/95 text-[#54656f]'
+                                }`}
+                              >
+                                {formatWaDateDivider(m.timestampIso)}
+                              </span>
+                            </div>
+                          )}
+
+                          <WhatsWebMessageBubble
+                            msg={m}
+                            isFirstInGroup={isFirstInGroup}
+                            isLastInGroup={isLastInGroup}
+                            darkTheme={darkTheme}
+                            contactAvatarUrl={activeContact?.profilePicUrl}
+                            contactDisplayName={activeContact?.displayName}
+                            mediaEntry={mediaCache[m.id]}
+                            onRequestMedia={requestMediaForMessage}
+                            onOpenLightbox={(msgObj, url, type) =>
+                              setLightboxItem({
+                                url,
+                                type,
+                                caption: msgObj?.text || '',
+                                fileName: msgObj?.mediaMeta?.fileName || '',
+                                timestampIso: msgObj?.timestampIso,
+                                senderName: msgObj?.fromMe
+                                  ? 'Você (SuperAdmin)'
+                                  : activeContact?.displayName || activeContact?.formattedPhone,
+                              })
+                            }
+                          />
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
                 )}
                 <div ref={messagesEndRef} />
+
+                {/* BOTÃO FLUTUANTE IR PARA ÚLTIMAS MENSAGENS */}
+                {showScrollToBottomBtn && (
+                  <button
+                    type="button"
+                    onClick={() => scrollToBottom('smooth')}
+                    title="Ir para o final da conversa"
+                    className={`sticky bottom-3 ml-auto mr-1 w-10 h-10 rounded-full shadow-xl border flex items-center justify-center cursor-pointer transition ${
+                      darkTheme
+                        ? 'bg-[#202c33] border-slate-700 text-slate-200 hover:bg-[#2a3942]'
+                        : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
+                    }`}
+                  >
+                    <ArrowDown className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {/* COMPOSER INDIVIDUAL */}
               <footer className={`p-3 border-t relative shrink-0 ${headerBg}`}>
+                <input
+                  ref={fileInputImageRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectLocalFile(e.target.files?.[0], 'image');
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={fileInputVideoRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectLocalFile(e.target.files?.[0], 'video');
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={fileInputDocRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectLocalFile(e.target.files?.[0], 'document');
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={fileInputAudioRef}
+                  type="file"
+                  accept="audio/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectLocalFile(e.target.files?.[0], 'audio');
+                    e.target.value = '';
+                  }}
+                />
+
                 {!activeContact.humanEnabled ? (
                   <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-amber-200">
@@ -1600,7 +1930,60 @@ export default function SuperAdminWhatsAppWebPage({
                       </div>
                     )}
 
-                    {/* POPOVER ESCOLHER IMAGEM */}
+                    {/* POPOVER MENU ANEXAR (ESTILO WHATSAPP WEB) */}
+                    {showAttachMenu && (
+                      <div
+                        className={`p-2.5 rounded-2xl border shadow-xl flex flex-wrap items-center gap-2 ${
+                          darkTheme ? 'bg-[#111b21] border-slate-700' : 'bg-white border-stone-200'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => fileInputImageRef.current?.click()}
+                          className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ImageIcon className="w-4 h-4" />
+                          <span>Foto / Imagem</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fileInputVideoRef.current?.click()}
+                          className="px-3 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Film className="w-4 h-4" />
+                          <span>Vídeo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fileInputDocRef.current?.click()}
+                          className="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <FileText className="w-4 h-4" />
+                          <span>Documento / PDF</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fileInputAudioRef.current?.click()}
+                          className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Music className="w-4 h-4" />
+                          <span>Arquivo de Áudio</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowImagePicker(true);
+                            setShowAttachMenu(false);
+                          }}
+                          className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Sparkles className="w-4 h-4" />
+                          <span>Artes Oficiais ISAAC</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* POPOVER ESCOLHER IMAGEM OFICIAL ISAAC */}
                     {showImagePicker && (
                       <div
                         className={`p-3 rounded-2xl border shadow-xl space-y-2 ${
@@ -1608,7 +1991,7 @@ export default function SuperAdminWhatsAppWebPage({
                         }`}
                       >
                         <div className="flex items-center justify-between text-xs font-bold">
-                          <span>Anexar Imagem ISAAC ao Envio</span>
+                          <span>Anexar Arte Oficial ISAAC ao Envio</span>
                           <button type="button" onClick={() => setShowImagePicker(false)} className="cursor-pointer">
                             <X className="w-4 h-4" />
                           </button>
@@ -1619,6 +2002,7 @@ export default function SuperAdminWhatsAppWebPage({
                               key={opt.id}
                               type="button"
                               onClick={() => {
+                                setComposerAttachment(null);
                                 setComposerImageUrl(opt.url);
                                 setShowImagePicker(false);
                               }}
@@ -1632,50 +2016,113 @@ export default function SuperAdminWhatsAppWebPage({
                       </div>
                     )}
 
-                    {composerImageUrl && (
+                    {/* PRÉVIA DE ANEXO LOCAL */}
+                    {composerAttachment && (
+                      <div className="p-2.5 rounded-2xl bg-emerald-600/15 border border-emerald-500/40 flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {composerAttachment.mediaType === 'image' && (
+                            <img
+                              src={composerAttachment.previewUrl}
+                              alt="Prévia"
+                              className="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/15"
+                            />
+                          )}
+                          {composerAttachment.mediaType === 'video' && (
+                            <video
+                              src={composerAttachment.previewUrl}
+                              className="w-14 h-12 rounded-xl object-cover shrink-0 bg-black"
+                            />
+                          )}
+                          {composerAttachment.mediaType === 'document' && (
+                            <div className="w-11 h-11 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                              <FileText className="w-5 h-5" />
+                            </div>
+                          )}
+                          {composerAttachment.mediaType === 'audio' && (
+                            <audio controls src={composerAttachment.previewUrl} className="h-8 max-w-[210px]" />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold truncate">{composerAttachment.fileName}</div>
+                            <div className="text-[10px] opacity-75">
+                              {composerAttachment.mediaType.toUpperCase()} • {formatFileSize(composerAttachment.fileSize)}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setComposerAttachment(null)}
+                          className="p-1.5 rounded-lg hover:bg-black/20 cursor-pointer shrink-0"
+                          title="Remover anexo"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+
+                    {composerImageUrl && !composerAttachment && (
                       <div className="px-3 py-1.5 rounded-xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate">🖼️ Imagem anexada: {composerImageUrl}</span>
+                        <span className="truncate">🖼️ Arte ISAAC anexada: {composerImageUrl}</span>
                         <button type="button" onClick={() => setComposerImageUrl('')} className="cursor-pointer">
                           <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     )}
 
-                    <div className="flex items-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowQuickReplies((p) => !p);
-                          setShowImagePicker(false);
-                        }}
-                        title="Mensagens Prontas & Personalizadas"
-                        className="p-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 cursor-pointer shrink-0"
-                      >
-                        <Zap className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowImagePicker((p) => !p);
-                          setShowQuickReplies(false);
-                        }}
-                        title="Anexar Imagem"
-                        className="p-2.5 rounded-xl bg-black/15 hover:bg-black/25 cursor-pointer shrink-0"
-                      >
-                        <ImageIcon className="w-4 h-4" />
-                      </button>
-
-                      {isRecordingAudio ? (
+                    {isRecordingAudio ? (
+                      <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-rose-500/15 border border-rose-500/40">
+                        <button
+                          type="button"
+                          onClick={cancelAudioRecording}
+                          title="Descartar gravação"
+                          className="p-2 rounded-xl bg-black/20 hover:bg-rose-600/40 text-rose-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        <div className="flex items-center gap-2 text-xs font-bold text-rose-300">
+                          <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+                          <span>Gravando nota de voz • {formatDuration(recordingSec)}</span>
+                        </div>
                         <button
                           type="button"
                           onClick={stopAudioRecording}
-                          className="px-3 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1 animate-pulse cursor-pointer shrink-0"
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Square className="w-3.5 h-3.5" />
-                          <span>{recordingSec}s (Enviar Áudio)</span>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Enviar Áudio</span>
                         </button>
-                      ) : (
+                      </div>
+                    ) : (
+                      <div className="flex items-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowQuickReplies((p) => !p);
+                            setShowAttachMenu(false);
+                            setShowImagePicker(false);
+                          }}
+                          title="Mensagens Prontas & Personalizadas"
+                          className="p-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 cursor-pointer shrink-0"
+                        >
+                          <Zap className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAttachMenu((p) => !p);
+                            setShowQuickReplies(false);
+                            setShowImagePicker(false);
+                          }}
+                          title="Anexar Foto, Vídeo, PDF ou Áudio"
+                          className={`p-2.5 rounded-xl cursor-pointer shrink-0 transition ${
+                            showAttachMenu
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-black/15 hover:bg-black/25'
+                          }`}
+                        >
+                          <Paperclip className="w-4 h-4" />
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => startAudioRecording('individual')}
@@ -1684,27 +2131,41 @@ export default function SuperAdminWhatsAppWebPage({
                         >
                           <Mic className="w-4 h-4" />
                         </button>
-                      )}
 
-                      <textarea
-                        rows={2}
-                        enterKeyHint="enter"
-                        value={composerText}
-                        onChange={(e) => setComposerText(e.target.value)}
-                        placeholder="Digite sua mensagem (Enter quebra linha)..."
-                        className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none resize-none max-h-32 ${inputBg}`}
-                      />
+                        <textarea
+                          rows={2}
+                          enterKeyHint="enter"
+                          value={composerText}
+                          onChange={(e) => setComposerText(e.target.value)}
+                          onPaste={handleComposerPaste}
+                          onKeyDown={(e) => {
+                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSendChatMessage();
+                            }
+                          }}
+                          placeholder={
+                            composerAttachment || composerImageUrl
+                              ? 'Adicione uma legenda opcional (Ctrl+Enter envia)...'
+                              : 'Digite sua mensagem (Enter quebra linha, Ctrl+Enter envia)...'
+                          }
+                          className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none resize-none max-h-32 ${inputBg}`}
+                        />
 
-                      <button
-                        type="button"
-                        disabled={sendingMsg || (!composerText.trim() && !composerImageUrl.trim())}
-                        onClick={handleSendChatMessage}
-                        className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-                      >
-                        {sendingMsg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                        <span className="hidden sm:inline">Enviar</span>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          disabled={
+                            sendingMsg ||
+                            (!composerText.trim() && !composerImageUrl.trim() && !composerAttachment)
+                          }
+                          onClick={handleSendChatMessage}
+                          className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {sendingMsg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                          <span className="hidden sm:inline">Enviar</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </footer>
@@ -1994,6 +2455,9 @@ export default function SuperAdminWhatsAppWebPage({
           }}
         />
       )}
+
+      {/* LIGHTBOX PARA VISUALIZAR E BAIXAR FOTOS E VÍDEOS */}
+      <WhatsWebMediaLightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
     </div>
   );
 }
