@@ -438,7 +438,11 @@ function drawRuledNotesToBottomOfPage(doc, startY, { lang = 'pt' }) {
   return CONTENT_BOTTOM_Y;
 }
 
-function renderAuthorAndDedicationPage(doc, state, { isBundle, mainProduct, buyerName, purchaseDateStr }) {
+function renderAuthorAndDedicationPage(
+  doc,
+  state,
+  { isBundle, mainProduct, buyerName, purchaseDateStr, allVolumes = ENRICHED_EBOOKS_CATALOG }
+) {
   doc.addPage({ size: 'A4', margin: 0 });
   state.pageNum += 1;
   drawInteriorHeaderAndFooter(doc, {
@@ -604,7 +608,7 @@ function renderAuthorAndDedicationPage(doc, state, { isBundle, mainProduct, buye
 
   let listY = y + 32;
   if (isBundle) {
-    ENRICHED_EBOOKS_CATALOG.forEach((v) => {
+    (allVolumes || ENRICHED_EBOOKS_CATALOG).slice(0, 10).forEach((v) => {
       doc
         .font('Helvetica-Bold')
         .fontSize(8.6)
@@ -620,7 +624,7 @@ function renderAuthorAndDedicationPage(doc, state, { isBundle, mainProduct, buye
         .font('Times-Italic')
         .fontSize(8.2)
         .fillColor(COLORS.slateMuted)
-        .text(cleanPdfText(`EN-GB: ${v.enGb?.title || ''}`), MARGIN_X + 28, listY, {
+        .text(cleanPdfText(`EN-GB: ${v.enGb?.title || v.enTitle || ''}`), MARGIN_X + 28, listY, {
           width: CONTENT_W - 46,
           lineBreak: false,
         });
@@ -1164,14 +1168,20 @@ export async function generateEbookBilingualPdfBuffer({
   slugOrId,
   buyerName = '',
   purchaseDateStr = '',
+  productOverride = null,
+  allVolumesOverride = null,
 } = {}) {
-  const product = findEbookProductBySlug(slugOrId);
+  const product = productOverride || findEbookProductBySlug(slugOrId);
   if (!product) {
     throw new Error(`eBook "${slugOrId}" não encontrado no catálogo.`);
   }
 
+  const allVolumes =
+    Array.isArray(allVolumesOverride) && allVolumesOverride.length > 0
+      ? allVolumesOverride
+      : ENRICHED_EBOOKS_CATALOG;
   const isBundle = Boolean(product.isBundle);
-  const volumesToRender = isBundle ? ENRICHED_EBOOKS_CATALOG : [product];
+  const volumesToRender = isBundle ? allVolumes : [product];
 
   return new Promise((resolve, reject) => {
     try {
@@ -1179,10 +1189,8 @@ export async function generateEbookBilingualPdfBuffer({
         size: 'A4',
         margin: 0,
         info: {
-          Title: isBundle
-            ? `${COMPLETE_BUNDLE_PRODUCT.title} — Thiago Prata`
-            : `${product.title} — Thiago Prata`,
-          Author: 'Thiago Prata — Mentor & Idealizador da Plataforma ISAAC®',
+          Title: `${product.title} — ${product.authorName || 'Thiago Prata'}`,
+          Author: `${product.authorName || 'Thiago Prata'} — Mentor & Idealizador da Plataforma ISAAC®`,
           Subject: 'Coleção ISAAC® Essential (Edição Bilíngue Português + Inglês Britânico)',
           Keywords: 'ISAAC, Thiago Prata, Clareza, Liderança, Plataforma, Bilingual eBook',
           Creator: 'Plataforma ISAAC® Editorial Engine',
@@ -1208,9 +1216,10 @@ export async function generateEbookBilingualPdfBuffer({
         mainProduct: product,
         buyerName,
         purchaseDateStr,
+        allVolumes,
       });
 
-      // 3. Render Volume(s) — Each volume has Part I (PT-BR) + Part II (British English EN-GB)!
+      // 3. Render Volume(s) — Each volume has Part I (PT-BR) + Part II (British English EN-GB when present)!
       for (const vol of volumesToRender) {
         if (isBundle) {
           // Insert each individual volume's cover as a visual divider inside the Complete 8-in-1 Anthology!
@@ -1227,12 +1236,17 @@ export async function generateEbookBilingualPdfBuffer({
           buyerName,
         });
 
-        // Part II: British English (EN-GB)
-        renderVolumeLanguageSection(doc, state, {
-          volume: vol,
-          lang: 'en',
-          buyerName,
-        });
+        // Part II: British English (EN-GB) — render if EN chapters or EN executive summary exist
+        const hasEnContent =
+          (Array.isArray(vol.enGb?.chapters) && vol.enGb.chapters.length > 0) ||
+          Boolean(vol.enGb?.executiveSummary && vol.enGb.executiveSummary.trim());
+        if (hasEnContent) {
+          renderVolumeLanguageSection(doc, state, {
+            volume: vol,
+            lang: 'en',
+            buyerName,
+          });
+        }
       }
 
       // 4. Final Back Cover Page
@@ -1245,12 +1259,12 @@ export async function generateEbookBilingualPdfBuffer({
   });
 }
 
-export function getEbookPdfFileName(slugOrId) {
-  const product = findEbookProductBySlug(slugOrId);
+export function getEbookPdfFileName(slugOrId, productOverride = null) {
+  const product = productOverride || findEbookProductBySlug(slugOrId);
   if (!product) return 'ISAAC-Essential-Thiago-Prata.pdf';
   if (product.isBundle) {
     return 'Colecao-Completa-ISAAC-Essential-8-eBooks-PT-EN-Thiago-Prata.pdf';
   }
-  return `ISAAC-Vol-0${product.volumeNumber}-${product.slug}-PT-EN-Thiago-Prata.pdf`;
+  return `ISAAC-Vol-${String(product.volumeNumber || 1).padStart(2, '0')}-${product.slug}-PT-EN-Thiago-Prata.pdf`;
 }
 

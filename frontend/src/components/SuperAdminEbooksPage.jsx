@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen,
   Lock,
@@ -26,12 +26,22 @@ import {
   Mail,
   Smartphone,
   Award,
+  Plus,
+  Edit3,
+  Trash2,
+  Upload,
+  RotateCcw,
+  EyeOff,
 } from 'lucide-react';
 import { fetchSuperAdminEbooksApi } from '../services/adminApi';
 import {
   downloadSuperAdminEbookPdf,
   fetchSuperAdminEbookOrders,
+  deleteSuperAdminEbook,
+  uploadSuperAdminEbookPdf,
+  removeSuperAdminEbookPdf,
 } from '../services/ebookStoreApi';
+import EbookEditorialFormModal from './EbookEditorialFormModal';
 
 const ACCENT_STYLES = {
   teal: {
@@ -480,7 +490,10 @@ export default function SuperAdminEbooksPage({
 
   const [loadingData, setLoadingData] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [feedbackMsg, setFeedbackMsg] = useState('');
   const [collectionMeta, setCollectionMeta] = useState(null);
+  const [pricingMeta, setPricingMeta] = useState(null);
+  const [bundleItem, setBundleItem] = useState(null);
   const [ebooks, setEbooks] = useState([]);
   const [selectedId, setSelectedId] = useState('vol-01');
   const [innerTab, setInnerTab] = useState('read'); // 'read' | 'sales' | 'export' | 'orders'
@@ -490,18 +503,50 @@ export default function SuperAdminEbooksPage({
   const [customPrices, setCustomPrices] = useState({});
   const [dedicationName, setDedicationName] = useState('');
   const [downloadingSlug, setDownloadingSlug] = useState('');
+  const [uploadingPdfId, setUploadingPdfId] = useState('');
+  const [restoringPdfId, setRestoringPdfId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
+  const [editorModalState, setEditorModalState] = useState(null); // { mode: 'create' | 'edit', ebook } | null
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const pdfFileInputRef = useRef(null);
+
+  const showToast = (msg) => {
+    setFeedbackMsg(msg);
+    setTimeout(() => setFeedbackMsg(''), 5000);
+  };
 
   const loadOrdersList = async () => {
     setLoadingOrders(true);
     try {
       const data = await fetchSuperAdminEbookOrders();
-      setOrders(data.orders || []);
+      setOrders(Array.isArray(data) ? data : data?.orders || []);
     } catch (err) {
       console.warn('Aviso ao carregar pedidos Asaas de eBooks:', err.message);
     } finally {
       setLoadingOrders(false);
+    }
+  };
+
+  const loadCatalogData = async (preferredSelectedId = null) => {
+    setLoadingData(true);
+    setErrorMsg('');
+    try {
+      const data = await fetchSuperAdminEbooksApi();
+      setCollectionMeta(data.collection || null);
+      setPricingMeta(data.pricing || null);
+      setBundleItem(data.bundle || null);
+      const list = data.ebooks || [];
+      setEbooks(list);
+      if (preferredSelectedId) {
+        setSelectedId(preferredSelectedId);
+      } else if (list.length > 0 && !selectedId) {
+        setSelectedId(list[0].id);
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Não foi possível carregar o acervo do Superadmin.');
+    } finally {
+      setLoadingData(false);
     }
   };
 
@@ -512,9 +557,94 @@ export default function SuperAdminEbooksPage({
     try {
       await downloadSuperAdminEbookPdf(slug, dedicationName.trim());
     } catch (err) {
-      setErrorMsg(err.message || 'Falha ao baixar o PDF bilíngue oficial.');
+      setErrorMsg(err.message || 'Falha ao baixar o PDF oficial.');
     } finally {
       setDownloadingSlug('');
+    }
+  };
+
+  const handleTriggerPdfUpload = () => {
+    if (pdfFileInputRef.current) {
+      pdfFileInputRef.current.value = '';
+      pdfFileInputRef.current.click();
+    }
+  };
+
+  const handlePdfFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeEbook) return;
+
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      setErrorMsg('Por favor, selecione um arquivo no formato PDF (.pdf).');
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setErrorMsg('O arquivo PDF excede o limite máximo de 25 MB.');
+      return;
+    }
+
+    setUploadingPdfId(activeEbook.id);
+    setErrorMsg('');
+    try {
+      const base64Data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Falha ao ler o arquivo PDF selecionado.'));
+        reader.readAsDataURL(file);
+      });
+
+      const updated = await uploadSuperAdminEbookPdf(activeEbook.id, {
+        fileName: file.name,
+        base64Data,
+      });
+      await loadCatalogData(updated?.id || activeEbook.id);
+      showToast(`PDF personalizado "${file.name}" vinculado com sucesso ao eBook "${updated?.title || activeEbook.title}".`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Falha ao enviar novo arquivo PDF.');
+    } finally {
+      setUploadingPdfId('');
+    }
+  };
+
+  const handleRestoreAutoPdf = async (targetEbook) => {
+    if (!targetEbook?.id || restoringPdfId) return;
+    const confirmed = window.confirm(
+      `Deseja remover o PDF personalizado "${targetEbook.customPdfFileName || 'atual'}" e voltar a usar o PDF Bilíngue gerado automaticamente para "${targetEbook.title}"?`
+    );
+    if (!confirmed) return;
+
+    setRestoringPdfId(targetEbook.id);
+    setErrorMsg('');
+    try {
+      await removeSuperAdminEbookPdf(targetEbook.id);
+      await loadCatalogData(targetEbook.id);
+      showToast(`PDF Bilíngue automático restaurado para "${targetEbook.title}".`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Erro ao restaurar PDF automático.');
+    } finally {
+      setRestoringPdfId('');
+    }
+  };
+
+  const handleDeleteEbook = async (targetEbook) => {
+    if (!targetEbook?.id || targetEbook.isBundle || deletingId) return;
+    const confirmed = window.confirm(
+      `Tem certeza que deseja excluir permanentemente o eBook "${targetEbook.title}"? Se preferir apenas tirar da vitrine pública sem perder os dados, clique em Editar e desative a opção "Ativo na Loja".`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(targetEbook.id);
+    setErrorMsg('');
+    try {
+      await deleteSuperAdminEbook(targetEbook.id);
+      const nextFallback = ebooks.find((b) => b.id !== targetEbook.id)?.id || bundleItem?.id || '';
+      await loadCatalogData(nextFallback);
+      showToast(`eBook "${targetEbook.title}" excluído do catálogo.`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Não foi possível excluir o eBook.');
+    } finally {
+      setDeletingId('');
     }
   };
 
@@ -524,34 +654,14 @@ export default function SuperAdminEbooksPage({
 
   useEffect(() => {
     if (!isSuperAdmin) return;
-    let active = true;
-    setLoadingData(true);
-    setErrorMsg('');
-
-    fetchSuperAdminEbooksApi()
-      .then((data) => {
-        if (!active) return;
-        setCollectionMeta(data.collection || null);
-        const list = data.ebooks || [];
-        setEbooks(list);
-        if (list.length > 0) {
-          setSelectedId(list[0].id);
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        setErrorMsg(err.message || 'Não foi possível carregar o acervo do Superadmin.');
-      })
-      .finally(() => {
-        if (active) setLoadingData(false);
-      });
-
+    loadCatalogData();
     loadOrdersList();
-
-    return () => {
-      active = false;
-    };
   }, [isSuperAdmin]);
+
+  const allEditableItems = useMemo(
+    () => (bundleItem ? [bundleItem, ...ebooks] : ebooks),
+    [bundleItem, ebooks]
+  );
 
   const filteredEbooks = useMemo(() => {
     if (!searchTerm.trim()) return ebooks;
@@ -559,17 +669,19 @@ export default function SuperAdminEbooksPage({
     return ebooks.filter(
       (b) =>
         b.title.toLowerCase().includes(q) ||
-        b.subtitle.toLowerCase().includes(q) ||
-        b.segmentBadge.toLowerCase().includes(q) ||
+        (b.subtitle || '').toLowerCase().includes(q) ||
+        (b.segmentBadge || '').toLowerCase().includes(q) ||
         (b.chapters || []).some(
-          (c) => c.title.toLowerCase().includes(q) || c.coreExplanation.toLowerCase().includes(q)
+          (c) =>
+            (c.title || '').toLowerCase().includes(q) ||
+            (c.coreExplanation || '').toLowerCase().includes(q)
         )
     );
   }, [ebooks, searchTerm]);
 
   const activeEbook = useMemo(
-    () => ebooks.find((b) => b.id === selectedId) || filteredEbooks[0] || null,
-    [ebooks, selectedId, filteredEbooks]
+    () => allEditableItems.find((b) => b.id === selectedId) || filteredEbooks[0] || bundleItem || null,
+    [allEditableItems, selectedId, filteredEbooks, bundleItem]
   );
 
   const handleCopy = async (key, text) => {
@@ -683,10 +795,24 @@ export default function SuperAdminEbooksPage({
 
   // 4. ESTÚDIO EDITORIAL COMPLETO (EXCLUSIVO SUPERADMIN)
   const activeStyle = ACCENT_STYLES[activeEbook?.accentColor] || ACCENT_STYLES.teal;
-  const activePrice = activeEbook ? customPrices[activeEbook.id] ?? activeEbook.suggestedPrice : '';
+  const activePrice = activeEbook
+    ? customPrices[activeEbook.id] ?? activeEbook.formattedPrice ?? activeEbook.suggestedPrice
+    : '';
+  const bundleFormattedPrice =
+    bundleItem?.formattedPrice ||
+    (pricingMeta?.bundlePrice !== undefined
+      ? Number(pricingMeta.bundlePrice).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+      : 'R$ 111,44');
 
   return (
     <div className="min-h-screen bg-stone-100/80 dark:bg-slate-950 text-stone-900 dark:text-stone-100">
+      <input
+        ref={pdfFileInputRef}
+        type="file"
+        accept="application/pdf"
+        onChange={handlePdfFileChange}
+        className="hidden"
+      />
       {/* TOPBAR EXCLUSIVA SUPERADMIN */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-stone-200 dark:border-slate-800 px-4 sm:px-8 py-3.5">
         <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -702,7 +828,7 @@ export default function SuperAdminEbooksPage({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 flex items-center gap-1">
-                  <Lock className="w-3 h-3" /> Acesso Exclusivo Superadmin
+                  <Lock className="w-3 h-3" /> Gestão Completa de eBooks &amp; PDFs (Superadmin)
                 </span>
                 <a
                   href="https://trello.com/b/squXZ3Yq/isaac-essential-mind-map"
@@ -720,44 +846,61 @@ export default function SuperAdminEbooksPage({
             </div>
           </div>
 
-          {ebooks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={dedicationName}
-                onChange={(e) => setDedicationName(e.target.value)}
-                placeholder="Nome p/ dedicatória no rodapé (opcional)"
-                className="px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 w-56 outline-none focus:border-teal-600"
-                title="Se preenchido, o PDF baixado incluirá a dedicatória nominal na margem inferior de todas as páginas"
-              />
-              <button
-                type="button"
-                disabled={Boolean(downloadingSlug)}
-                onClick={() => handleDownloadOfficialPdf('colecao-completa')}
-                className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                {downloadingSlug === 'colecao-completa' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>Baixar PDF Único Completo (8 eBooks PT+EN)</span>
-              </button>
-              <a
-                href="/loja/ebooks"
-                target="_blank"
-                rel="noreferrer"
-                className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5"
-              >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Ver Loja Pública (/loja/ebooks)</span>
-              </a>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEditorModalState({ mode: 'create', ebook: null })}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Novo eBook</span>
+            </button>
+
+            {ebooks.length > 0 && (
+              <>
+                <input
+                  type="text"
+                  value={dedicationName}
+                  onChange={(e) => setDedicationName(e.target.value)}
+                  placeholder="Nome p/ dedicatória no rodapé (opcional)"
+                  className="px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 w-52 outline-none focus:border-teal-600"
+                  title="Se preenchido, o PDF gerado incluirá a dedicatória nominal na margem inferior de todas as páginas"
+                />
+                <button
+                  type="button"
+                  disabled={Boolean(downloadingSlug)}
+                  onClick={() => handleDownloadOfficialPdf('colecao-completa')}
+                  className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {downloadingSlug === 'colecao-completa' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>Baixar PDF Pacote Completo</span>
+                </button>
+                <a
+                  href="/loja/ebooks"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Ver Loja (/loja/ebooks)</span>
+                </a>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6">
+        {feedbackMsg && (
+          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{feedbackMsg}</span>
+          </div>
+        )}
         {errorMsg && (
           <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
             {errorMsg}
@@ -830,10 +973,59 @@ export default function SuperAdminEbooksPage({
                 </div>
 
                 <div className="space-y-2.5">
+                  {bundleItem && !searchTerm.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(bundleItem.id)}
+                      className={`w-full text-left p-3.5 rounded-2xl border transition cursor-pointer flex items-start gap-3 ${
+                        activeEbook?.id === bundleItem.id
+                          ? `${ACCENT_STYLES.amber.ring} border-2 shadow-sm`
+                          : 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50 hover:border-amber-400'
+                      }`}
+                    >
+                      {bundleItem.coverUrl && (
+                        <img
+                          src={bundleItem.coverUrl}
+                          alt={bundleItem.title}
+                          className="w-12 h-17 object-cover rounded-lg border border-amber-300 dark:border-amber-700 shrink-0 shadow-xs"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${ACCENT_STYLES.amber.badge}`}>
+                            Pacote Completo
+                          </span>
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                            {bundleItem.formattedPrice}
+                          </span>
+                        </div>
+                        <h3 className="text-xs sm:text-sm font-serif font-bold text-stone-900 dark:text-white leading-snug line-clamp-2">
+                          {bundleItem.title}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px]">
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md font-semibold ${
+                              bundleItem.hasCustomPdf
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-stone-200/70 dark:bg-slate-800 text-stone-600 dark:text-stone-400'
+                            }`}
+                          >
+                            {bundleItem.hasCustomPdf ? 'PDF Enviado' : 'PDF Automático'}
+                          </span>
+                          {!bundleItem.isActive && (
+                            <span className="px-1.5 py-0.5 rounded-md font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                              Oculto
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  )}
+
                   {filteredEbooks.map((book) => {
                     const isSelected = activeEbook?.id === book.id;
                     const st = ACCENT_STYLES[book.accentColor] || ACCENT_STYLES.teal;
-                    const priceLabel = customPrices[book.id] ?? book.suggestedPrice;
+                    const priceLabel = customPrices[book.id] ?? book.formattedPrice ?? book.suggestedPrice;
                     return (
                       <button
                         key={book.id}
@@ -864,10 +1056,22 @@ export default function SuperAdminEbooksPage({
                           <h3 className="text-xs sm:text-sm font-serif font-bold text-stone-900 dark:text-white leading-snug line-clamp-2">
                             {book.title}
                           </h3>
-                          <div className="flex items-center gap-2 mt-1.5 text-[10px] text-stone-500 dark:text-stone-400">
-                            <span>PT-BR + EN-GB</span>
-                            <span>•</span>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px] text-stone-500 dark:text-stone-400">
                             <span>{book.chapters?.length || 0} cap.</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md font-semibold ${
+                                book.hasCustomPdf
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-stone-400'
+                              }`}
+                            >
+                              {book.hasCustomPdf ? 'PDF Enviado' : 'PDF Auto'}
+                            </span>
+                            {book.isActive === false && (
+                              <span className="px-1.5 py-0.5 rounded-md font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                                Oculto
+                              </span>
+                            )}
                           </div>
                         </div>
                       </button>
@@ -895,10 +1099,29 @@ export default function SuperAdminEbooksPage({
                       <div className="flex-1 space-y-2.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-white/15 backdrop-blur-xs">
-                            VOLUME {String(activeEbook.volumeNumber).padStart(2, '0')} — {activeEbook.segmentBadge}
+                            {activeEbook.isBundle
+                              ? `PACOTE COMPLETO — ${activeEbook.segmentBadge}`
+                              : `VOLUME ${String(activeEbook.volumeNumber).padStart(2, '0')} — ${activeEbook.segmentBadge}`}
                           </span>
                           <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500/25 border border-emerald-300/30">
-                            Venda Direta Asaas: R$ 19,90 (Pacote 8 em 1: R$ 111,44 • 30% OFF)
+                            Preço Asaas: {activeEbook.formattedPrice || activePrice}
+                            {!activeEbook.isBundle && ` (Pacote 8 em 1: ${bundleFormattedPrice})`}
+                          </span>
+                          {activeEbook.isActive === false && (
+                            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-rose-500/35 border border-rose-300/40 flex items-center gap-1">
+                              <EyeOff className="w-3 h-3" /> Oculto na Loja Pública
+                            </span>
+                          )}
+                          <span
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                              activeEbook.hasCustomPdf
+                                ? 'bg-amber-400/25 border-amber-300/50 text-amber-100'
+                                : 'bg-white/10 border-white/20 text-white/85'
+                            }`}
+                          >
+                            {activeEbook.hasCustomPdf
+                              ? `PDF Personalizado: ${activeEbook.customPdfFileName || 'Enviado'}`
+                              : 'PDF Bilíngue Automático Ativo'}
                           </span>
                         </div>
 
@@ -911,13 +1134,50 @@ export default function SuperAdminEbooksPage({
 
                         <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-amber-200 font-semibold">
                           <Award className="w-3.5 h-3.5" />
-                          <span>Autor Oficial: Thiago Prata — Mentor &amp; Criador da Plataforma ISAAC®</span>
+                          <span>Autor Oficial: {activeEbook.authorName || 'Thiago Prata'} — {activeEbook.authorRole || 'Plataforma ISAAC®'}</span>
                           <span>•</span>
-                          <span>Edição Bilíngue (PT-BR + Inglês Britânico no mesmo PDF)</span>
+                          <span>{activeEbook.bilingualBadge || 'Edição Bilíngue (PT-BR + EN-GB)'}</span>
                         </div>
 
-                        {/* LINK DIRETO DA PÁGINA DE VENDA DESTE EBOOK */}
+                        {/* LINK DIRETO DA PÁGINA DE VENDA + AÇÕES SUPERADMIN */}
                         <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditorModalState({ mode: 'edit', ebook: activeEbook })}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Editar Todos os Dados</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(uploadingPdfId)}
+                            onClick={handleTriggerPdfUpload}
+                            className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
+                          >
+                            {uploadingPdfId === activeEbook.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5" />
+                            )}
+                            <span>{activeEbook.hasCustomPdf ? 'Substituir PDF' : 'Alterar / Enviar PDF'}</span>
+                          </button>
+                          {activeEbook.hasCustomPdf && (
+                            <button
+                              type="button"
+                              disabled={Boolean(restoringPdfId)}
+                              onClick={() => handleRestoreAutoPdf(activeEbook)}
+                              className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                              title="Remover o PDF enviado e voltar ao PDF automático do sistema"
+                            >
+                              {restoringPdfId === activeEbook.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              )}
+                              <span>Restaurar PDF Automático</span>
+                            </button>
+                          )}
                           <a
                             href={`/loja/ebooks/${activeEbook.slug}`}
                             target="_blank"
@@ -925,7 +1185,7 @@ export default function SuperAdminEbooksPage({
                             className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold flex items-center gap-1.5"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Abrir Página de Venda Dedicada</span>
+                            <span>Página de Venda</span>
                           </a>
                           <button
                             type="button"
@@ -943,9 +1203,25 @@ export default function SuperAdminEbooksPage({
                               <Copy className="w-3.5 h-3.5" />
                             )}
                             <span>
-                              {copiedKey === 'sales_url' ? 'Link Copiado!' : 'Copiar Link de Venda'}
+                              {copiedKey === 'sales_url' ? 'Link Copiado!' : 'Copiar Link'}
                             </span>
                           </button>
+                          {!activeEbook.isBundle && (
+                            <button
+                              type="button"
+                              disabled={Boolean(deletingId)}
+                              onClick={() => handleDeleteEbook(activeEbook)}
+                              className="px-3 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                              title="Excluir eBook permanentemente"
+                            >
+                              {deletingId === activeEbook.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                              <span>Excluir</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -988,7 +1264,9 @@ export default function SuperAdminEbooksPage({
                         ) : (
                           <Download className="w-3.5 h-3.5" />
                         )}
-                        <span>Baixar PDF Bilíngue Deste eBook</span>
+                        <span>
+                          {activeEbook.hasCustomPdf ? 'Baixar PDF Personalizado' : 'Baixar PDF Deste eBook'}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -1168,22 +1446,21 @@ export default function SuperAdminEbooksPage({
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-200 dark:border-slate-800">
                         <div>
                           <h3 className="text-base font-serif font-bold text-stone-900 dark:text-white">
-                            Kit Comercial Pronto para Venda — Volume {activeEbook.volumeNumber}
+                            Kit Comercial Pronto para Venda — {activeEbook.isBundle ? 'Pacote Completo' : `Volume ${activeEbook.volumeNumber}`}
                           </h3>
                           <p className="text-xs text-stone-500 dark:text-stone-400">
-                            Página dedicada oficial: <strong>/loja/ebooks/{activeEbook.slug}</strong> (R$ 19,90) • Pacote 8 em 1: <strong>/loja/ebooks/colecao-completa</strong> (R$ 111,44).
+                            Página dedicada oficial: <strong>/loja/ebooks/{activeEbook.slug}</strong> ({activeEbook.formattedPrice || activePrice}) • Pacote Completo: <strong>/loja/ebooks/colecao-completa</strong> ({bundleFormattedPrice}).
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <label className="text-xs font-semibold text-stone-500">Preço:</label>
-                          <input
-                            type="text"
-                            value={activePrice}
-                            onChange={(e) =>
-                              setCustomPrices((prev) => ({ ...prev, [activeEbook.id]: e.target.value }))
-                            }
-                            className="w-28 px-3 py-1.5 rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs font-bold text-emerald-700 dark:text-emerald-400"
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setEditorModalState({ mode: 'edit', ebook: activeEbook })}
+                            className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Alterar Preço / Copy</span>
+                          </button>
                         </div>
                       </div>
 
@@ -1281,23 +1558,76 @@ export default function SuperAdminEbooksPage({
                     </div>
                   )}
 
-                  {/* ABA 3: DOWNLOAD INDIVIDUAL E PACOTE COMPLETO EM PDF NATIVO BILÍNGUE */}
+                  {/* ABA 3: GERENCIAR & BAIXAR PDF DO EBOOK */}
                   {innerTab === 'export' && (
                     <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 space-y-5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                           <h3 className="text-base font-serif font-bold text-stone-900 dark:text-white">
-                            Download Oficial em PDF Bilíngue (PT-BR + Inglês Britânico no Mesmo PDF)
+                            Gerenciamento &amp; Download do Arquivo PDF Oficial
                           </h3>
                           <p className="text-xs text-stone-500 dark:text-stone-400">
-                            Com capa editorial de venda, biografia do autor <strong>Thiago Prata</strong>, ilustrações 16:9, linhas de anotações até o final da página e dedicatória nominal na margem inferior.
+                            Baixe o PDF atual ou envie seu próprio arquivo PDF (até 25 MB) para substituir a geração automática na loja e nas entregas Asaas.
                           </p>
+                        </div>
+                      </div>
+
+                      {/* STATUS DO ARQUIVO PDF ATUAL + UPLOAD / RESTAURAÇÃO */}
+                      <div className="p-4 rounded-2xl bg-stone-50 dark:bg-slate-800/70 border border-stone-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="text-xs font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-teal-600" />
+                            <span>
+                              {activeEbook.hasCustomPdf
+                                ? `PDF Personalizado Ativo: ${activeEbook.customPdfFileName || 'arquivo.pdf'}`
+                                : 'Fonte Atual: PDF Bilíngue Gerado Automaticamente (PT-BR + EN-GB)'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                            {activeEbook.hasCustomPdf
+                              ? `Tamanho: ${
+                                  activeEbook.customPdfSizeBytes
+                                    ? `${(activeEbook.customPdfSizeBytes / (1024 * 1024)).toFixed(2)} MB`
+                                    : 'N/A'
+                                } • Os compradores que adquirirem este item baixarão exatamente este arquivo enviado por você.`
+                              : 'Atualmente o sistema monta automaticamente este volume em alta resolução com capa, ilustrações, capítulos, linhas de anotações e dedicatória nominal ao comprador.'}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={Boolean(uploadingPdfId)}
+                            onClick={handleTriggerPdfUpload}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          >
+                            {uploadingPdfId === activeEbook.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5" />
+                            )}
+                            <span>{activeEbook.hasCustomPdf ? 'Substituir PDF' : 'Enviar PDF Personalizado'}</span>
+                          </button>
+                          {activeEbook.hasCustomPdf && (
+                            <button
+                              type="button"
+                              disabled={Boolean(restoringPdfId)}
+                              onClick={() => handleRestoreAutoPdf(activeEbook)}
+                              className="px-3.5 py-2 rounded-xl bg-stone-200 dark:bg-slate-700 hover:bg-stone-300 dark:hover:bg-slate-600 text-stone-800 dark:text-stone-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                              {restoringPdfId === activeEbook.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              )}
+                              <span>Restaurar Automático</span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
                       <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="text-xs text-amber-950 dark:text-amber-200">
-                          <strong>Testar Dedicatória na Margem Inferior:</strong> preencha um nome ao lado para gerar o PDF exatamente como o comprador recebe após a confirmação do pagamento Asaas.
+                          <strong>Testar Dedicatória na Margem Inferior:</strong> quando estiver no modo Automático, preencha um nome ao lado para simular a dedicatória nominal do comprador no PDF baixado.
                         </div>
                         <input
                           type="text"
@@ -1318,14 +1648,18 @@ export default function SuperAdminEbooksPage({
                           <div className="flex items-center justify-between">
                             <Download className="w-6 h-6 text-teal-700 dark:text-teal-400" />
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-600 text-white">
-                              PDF Individual Oficial
+                              {activeEbook.hasCustomPdf ? 'PDF Personalizado' : 'PDF Oficial'}
                             </span>
                           </div>
                           <div className="text-sm font-bold text-stone-900 dark:text-white">
-                            1. Baixar PDF Deste Volume ({activeEbook.volumeNumber}/08)
+                            {activeEbook.isBundle
+                              ? '1. Baixar PDF Atual Deste Pacote'
+                              : `1. Baixar PDF Deste eBook (Vol. ${String(activeEbook.volumeNumber).padStart(2, '0')})`}
                           </div>
                           <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
-                            Baixa imediatamente o arquivo PDF nativo de alta resolução deste volume contendo Parte I (Português) + Parte II (British English), capa oficial e linhas de anotações até o rodapé.
+                            {activeEbook.hasCustomPdf
+                              ? `Faz o download imediato do arquivo "${activeEbook.customPdfFileName || 'enviado'}" salvo no servidor.`
+                              : 'Baixa imediatamente o arquivo PDF nativo contendo Parte I (Português) + Parte II (British English), capa oficial e linhas de anotações.'}
                           </p>
                         </button>
 
@@ -1338,14 +1672,14 @@ export default function SuperAdminEbooksPage({
                           <div className="flex items-center justify-between">
                             <Layers className="w-6 h-6 text-amber-700 dark:text-amber-400" />
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">
-                              PDF Único Consolidado (8 em 1)
+                              PDF Consolidado (Pacote Completo)
                             </span>
                           </div>
                           <div className="text-sm font-bold text-stone-900 dark:text-white">
-                            2. Baixar Coleção Completa em PDF Único
+                            2. Baixar PDF da Coleção Completa
                           </div>
                           <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
-                            Gera e baixa o arquivo PDF único consolidado com todos os 8 eBooks bilíngues completos (vendido no pacote promocional com 30% de desconto por R$ 111,44).
+                            Baixa o arquivo PDF consolidado da Coleção Completa (vendida por {bundleFormattedPrice} com desconto no pacote).
                           </p>
                         </button>
                       </div>
@@ -1437,64 +1771,84 @@ export default function SuperAdminEbooksPage({
                         </div>
                       ) : (
                         <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-                          {orders.map((ord) => (
-                            <div
-                              key={ord.id}
-                              className="p-4 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                            >
-                              <div className="space-y-1 min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs font-bold text-stone-900 dark:text-white">
-                                    {ord.buyer_name}
-                                  </span>
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                      ord.status === 'paid'
-                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                        : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                    }`}
-                                  >
-                                    {ord.status === 'paid' ? 'PAGO & LIBERADO' : `AGUARDANDO (${ord.status})`}
-                                  </span>
-                                  <span className="text-xs font-bold text-teal-700 dark:text-teal-400">
-                                    {Number(ord.total_amount || 0).toLocaleString('pt-BR', {
-                                      style: 'currency',
-                                      currency: 'BRL',
-                                    })}
-                                  </span>
-                                </div>
-                                <div className="text-[11px] text-stone-500 flex flex-wrap items-center gap-3">
-                                  <span className="flex items-center gap-1">
-                                    <Mail className="w-3 h-3" /> {ord.buyer_email}
-                                  </span>
-                                  {ord.buyer_phone && (
-                                    <span className="flex items-center gap-1">
-                                      <Smartphone className="w-3 h-3" /> {ord.buyer_phone}
-                                    </span>
-                                  )}
-                                  <span>Downloads: {ord.download_count || 0}</span>
-                                </div>
-                                <div className="text-[11px] text-stone-400">
-                                  Dedicatória no rodapé: <strong>{ord.dedication_name || ord.buyer_name}</strong> •{' '}
-                                  {ord.is_complete_bundle
-                                    ? 'Pacote Completo (PDF Único 8 em 1)'
-                                    : `${(ord.item_slugs || []).length} eBook(s)`}
-                                </div>
-                              </div>
+                          {orders.map((ord) => {
+                            const ordId = ord.orderId || ord.id;
+                            const buyerName = ord.buyerName || ord.buyer_name || 'Comprador';
+                            const buyerEmail = ord.buyerEmail || ord.buyer_email || '';
+                            const buyerPhone = ord.buyerPhone || ord.buyer_phone || '';
+                            const totalAmt = ord.totalAmount ?? ord.total_amount ?? 0;
+                            const dlCount = ord.downloadCount ?? ord.download_count ?? 0;
+                            const dlToken = ord.downloadToken || ord.download_token || '';
+                            const isBundleOrder = Boolean(ord.isCompleteBundle ?? ord.is_complete_bundle);
+                            const itemsCount = Array.isArray(ord.items)
+                              ? ord.items.length
+                              : Array.isArray(ord.item_slugs)
+                                ? ord.item_slugs.length
+                                : 0;
 
-                              <div className="flex items-center gap-2 shrink-0">
-                                <a
-                                  href={`/meus-ebooks/${ord.download_token}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold flex items-center gap-1"
-                                >
-                                  <ExternalLink className="w-3 h-3" />
-                                  <span>Portal do Comprador</span>
-                                </a>
+                            return (
+                              <div
+                                key={ordId}
+                                className="p-4 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                              >
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-stone-900 dark:text-white">
+                                      {buyerName}
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        ord.status === 'paid'
+                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                      }`}
+                                    >
+                                      {ord.status === 'paid' ? 'PAGO & LIBERADO' : `AGUARDANDO (${ord.status})`}
+                                    </span>
+                                    <span className="text-xs font-bold text-teal-700 dark:text-teal-400">
+                                      {Number(totalAmt).toLocaleString('pt-BR', {
+                                        style: 'currency',
+                                        currency: 'BRL',
+                                      })}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-stone-500 flex flex-wrap items-center gap-3">
+                                    {buyerEmail && (
+                                      <span className="flex items-center gap-1">
+                                        <Mail className="w-3 h-3" /> {buyerEmail}
+                                      </span>
+                                    )}
+                                    {buyerPhone && (
+                                      <span className="flex items-center gap-1">
+                                        <Smartphone className="w-3 h-3" /> {buyerPhone}
+                                      </span>
+                                    )}
+                                    <span>Downloads: {dlCount}</span>
+                                  </div>
+                                  <div className="text-[11px] text-stone-400">
+                                    Dedicatória no rodapé: <strong>{buyerName}</strong> •{' '}
+                                    {isBundleOrder
+                                      ? 'Pacote Completo (PDF Único Consolidado)'
+                                      : `${itemsCount} eBook(s)`}
+                                  </div>
+                                </div>
+
+                                {dlToken && (
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <a
+                                      href={`/meus-ebooks/${dlToken}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold flex items-center gap-1"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                      <span>Portal do Comprador</span>
+                                    </a>
+                                  </div>
+                                )}
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1505,6 +1859,24 @@ export default function SuperAdminEbooksPage({
           </>
         )}
       </main>
+
+      {editorModalState && (
+        <EbookEditorialFormModal
+          mode={editorModalState.mode}
+          initialEbook={editorModalState.ebook}
+          suggestedVolumeNumber={ebooks.length + 1}
+          onClose={() => setEditorModalState(null)}
+          onSaved={async (savedEbook, wasCreate) => {
+            setEditorModalState(null);
+            await loadCatalogData(savedEbook?.id || selectedId);
+            showToast(
+              wasCreate
+                ? `Novo eBook "${savedEbook?.title}" cadastrado com sucesso!`
+                : `Alterações em "${savedEbook?.title}" salvas e publicadas na loja!`
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

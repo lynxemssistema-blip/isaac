@@ -5,12 +5,13 @@ import {
   EBOOK_STORE_PRICING,
   ENRICHED_EBOOKS_CATALOG,
   COMPLETE_BUNDLE_PRODUCT,
-  findEbookProductBySlug,
 } from '../data/superadminEbooksCatalog.js';
 import {
-  generateEbookBilingualPdfBuffer,
-  getEbookPdfFileName,
-} from './ebookPdfService.js';
+  getDynamicEbooksCatalog,
+  findDynamicEbookProduct,
+  resolveOfficialEbookPdf,
+  resolveAbsoluteMediaUrl,
+} from './ebookCatalogService.js';
 import { sendEbookPurchaseDeliveryEmail } from './emailService.js';
 import {
   resolveWhatsAppJid,
@@ -46,9 +47,14 @@ function getDueDateBrtPlusDays(daysToAdd = 1) {
 }
 
 /**
- * Calcula os itens, subtotal, desconto promocional (30% OFF no Pacote Completo em PDF Único) e total final.
+ * Calcula os itens, subtotal, desconto promocional (no Pacote Completo em PDF Único) e total final com preços dinâmicos do catálogo.
  */
-export function calculateCartSummary(rawItems = [], { useCompleteBundlePromo = false } = {}) {
+export async function calculateCartSummary(rawItems = [], { useCompleteBundlePromo = false } = {}) {
+  const catalog = await getDynamicEbooksCatalog({ includeInactive: false, includeStoragePath: false });
+  const activeVolumes = catalog.ebooks || ENRICHED_EBOOKS_CATALOG;
+  const bundleProd = catalog.bundle || COMPLETE_BUNDLE_PRODUCT;
+  const bundlePrice = Number(bundleProd.price ?? EBOOK_STORE_PRICING.bundlePrice);
+
   const cleanTokens = Array.isArray(rawItems)
     ? rawItems.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
     : [];
@@ -59,7 +65,9 @@ export function calculateCartSummary(rawItems = [], { useCompleteBundlePromo = f
 
   const uniqueVolumesMap = new Map();
   for (const token of cleanTokens) {
-    const prod = findEbookProductBySlug(token);
+    const prod = activeVolumes.find(
+      (v) => String(v.slug || '').toLowerCase() === token || String(v.id || '').toLowerCase() === token
+    );
     if (prod && !prod.isBundle) {
       uniqueVolumesMap.set(prod.slug, prod);
     }
@@ -69,26 +77,31 @@ export function calculateCartSummary(rawItems = [], { useCompleteBundlePromo = f
     (a, b) => a.volumeNumber - b.volumeNumber
   );
 
-  // Se selecionou todos os 8 volumes avulsos ou ativou a promoção da Coleção Completa (30% OFF)
-  if (explicitlyRequestedBundle || selectedVolumes.length >= ENRICHED_EBOOKS_CATALOG.length) {
+  // Se selecionou todos os volumes ativos avulsos ou ativou a promoção da Coleção Completa
+  if (explicitlyRequestedBundle || (activeVolumes.length > 0 && selectedVolumes.length >= activeVolumes.length)) {
+    const fullRetail = Number(
+      activeVolumes.reduce((acc, v) => acc + Number(v.price ?? EBOOK_STORE_PRICING.individualPrice), 0).toFixed(2)
+    ) || EBOOK_STORE_PRICING.fullRetailTotal;
+    const discountAmount = fullRetail > bundlePrice ? Number((fullRetail - bundlePrice).toFixed(2)) : 0;
+
     return {
       isCompleteBundle: true,
       items: [
         {
-          id: COMPLETE_BUNDLE_PRODUCT.id,
-          slug: COMPLETE_BUNDLE_PRODUCT.slug,
+          id: bundleProd.id,
+          slug: bundleProd.slug,
           volumeNumber: 0,
           isBundle: true,
-          title: COMPLETE_BUNDLE_PRODUCT.title,
-          enTitle: COMPLETE_BUNDLE_PRODUCT.enTitle,
-          coverUrl: COMPLETE_BUNDLE_PRODUCT.coverUrl,
-          price: EBOOK_STORE_PRICING.bundlePrice,
-          originalPrice: EBOOK_STORE_PRICING.fullRetailTotal,
+          title: bundleProd.title,
+          enTitle: bundleProd.enTitle || '',
+          coverUrl: bundleProd.coverUrl,
+          price: bundlePrice,
+          originalPrice: fullRetail,
         },
       ],
-      subtotalAmount: EBOOK_STORE_PRICING.fullRetailTotal, // 159.20
-      discountAmount: EBOOK_STORE_PRICING.bundleSavings,   // 47.76 (30%)
-      totalAmount: EBOOK_STORE_PRICING.bundlePrice,        // 111.44
+      subtotalAmount: fullRetail,
+      discountAmount,
+      totalAmount: bundlePrice,
       suggestBundleUpgrade: false,
     };
   }
@@ -98,26 +111,31 @@ export function calculateCartSummary(rawItems = [], { useCompleteBundlePromo = f
   }
 
   const subtotalAmount = Number(
-    (selectedVolumes.length * EBOOK_STORE_PRICING.individualPrice).toFixed(2)
+    selectedVolumes
+      .reduce((acc, v) => acc + Number(v.price ?? EBOOK_STORE_PRICING.individualPrice), 0)
+      .toFixed(2)
   );
 
   return {
     isCompleteBundle: false,
-    items: selectedVolumes.map((v) => ({
-      id: v.id,
-      slug: v.slug,
-      volumeNumber: v.volumeNumber,
-      isBundle: false,
-      title: v.title,
-      enTitle: v.enGb?.title || '',
-      coverUrl: v.coverUrl,
-      price: EBOOK_STORE_PRICING.individualPrice,
-      originalPrice: EBOOK_STORE_PRICING.individualPrice,
-    })),
+    items: selectedVolumes.map((v) => {
+      const p = Number(v.price ?? EBOOK_STORE_PRICING.individualPrice);
+      return {
+        id: v.id,
+        slug: v.slug,
+        volumeNumber: v.volumeNumber,
+        isBundle: false,
+        title: v.title,
+        enTitle: v.enGb?.title || v.enTitle || '',
+        coverUrl: v.coverUrl,
+        price: p,
+        originalPrice: p,
+      };
+    }),
     subtotalAmount,
     discountAmount: 0,
     totalAmount: subtotalAmount,
-    suggestBundleUpgrade: subtotalAmount >= EBOOK_STORE_PRICING.bundlePrice,
+    suggestBundleUpgrade: subtotalAmount >= bundlePrice,
   };
 }
 
@@ -138,31 +156,33 @@ async function ensureAsaasBuyerCustomer({ userId, buyerName, buyerEmail, buyerPh
   });
 }
 
-function serializePublicOrder(order, appUrl = DEFAULT_APP_URL) {
+function serializePublicOrder(order, appUrl = DEFAULT_APP_URL, catalogSnapshot = null) {
   if (!order) return null;
   const cleanBase = String(appUrl || DEFAULT_APP_URL).replace(/\/$/, '');
   const items = Array.isArray(order.items) ? order.items : [];
   const portalUrl = `${cleanBase}/meus-ebooks/${order.download_token}`;
+  const activeBundle = catalogSnapshot?.bundle || COMPLETE_BUNDLE_PRODUCT;
+  const activeVolumes = catalogSnapshot?.ebooks || ENRICHED_EBOOKS_CATALOG;
 
   // Se comprou o Pacote Completo, o comprador pode baixar tanto o PDF Único Consolidado (principal)
-  // quanto qualquer um dos 8 volumes separados se desejar!
+  // quanto qualquer um dos volumes ativos separados se desejar!
   const downloadableItems = order.status === 'paid'
     ? order.is_complete_bundle
       ? [
           {
-            slug: COMPLETE_BUNDLE_PRODUCT.slug,
-            title: COMPLETE_BUNDLE_PRODUCT.title,
-            enTitle: COMPLETE_BUNDLE_PRODUCT.enTitle,
-            coverUrl: COMPLETE_BUNDLE_PRODUCT.coverUrl,
+            slug: activeBundle.slug,
+            title: activeBundle.title,
+            enTitle: activeBundle.enTitle || '',
+            coverUrl: activeBundle.coverUrl,
             isBundle: true,
             isPrimaryBundlePdf: true,
-            downloadUrl: `${cleanBase}/api/ebooks/download/${order.download_token}/${COMPLETE_BUNDLE_PRODUCT.slug}`,
+            downloadUrl: `${cleanBase}/api/ebooks/download/${order.download_token}/${activeBundle.slug}`,
           },
-          ...ENRICHED_EBOOKS_CATALOG.map((v) => ({
+          ...activeVolumes.map((v) => ({
             slug: v.slug,
             volumeNumber: v.volumeNumber,
             title: v.title,
-            enTitle: v.enGb?.title || '',
+            enTitle: v.enGb?.title || v.enTitle || '',
             coverUrl: v.coverUrl,
             isBundle: false,
             isBonusIndividualPdf: true,
@@ -235,7 +255,7 @@ export async function createEbookAsaasOrder({
   const parsedPhone = cleanPhone ? parseUniversalPhone(cleanPhone) : { isValid: false, isBrazil: true };
   const isInternationalPhone = Boolean(cleanPhone && parsedPhone.e164Digits && !parsedPhone.isBrazil);
 
-  const summary = calculateCartSummary(items, { useCompleteBundlePromo });
+  const summary = await calculateCartSummary(items, { useCompleteBundlePromo });
   const orderId = crypto.randomUUID();
   const downloadToken = crypto.randomBytes(24).toString('hex');
   const externalReference = `isaac:ebook:${orderId}`;
@@ -308,7 +328,8 @@ export async function createEbookAsaasOrder({
     throw new Error(`Erro ao registrar pedido de eBook: ${insErr.message}`);
   }
 
-  return serializePublicOrder(insertedOrder, cfg.appUrl);
+  const catalog = await getDynamicEbooksCatalog({ includeInactive: false, includeStoragePath: false });
+  return serializePublicOrder(insertedOrder, cfg.appUrl, catalog);
 }
 
 /**
@@ -341,7 +362,7 @@ async function deliverOrderViaWhatsApp(order, { appUrl = DEFAULT_APP_URL } = {})
   const primaryCoverPath = order.is_complete_bundle
     ? COMPLETE_BUNDLE_PRODUCT.coverUrl
     : items[0]?.coverUrl || COMPLETE_BUNDLE_PRODUCT.coverUrl;
-  const fullCoverUrl = `${cleanBase}${primaryCoverPath}`;
+  const fullCoverUrl = resolveAbsoluteMediaUrl(primaryCoverPath, cleanBase);
 
   // Balão 1: Capa Oficial + Agradecimento nominal SEM URL na legenda da imagem (proteção Anti-Spam Meta)
   const bubble1Caption = order.is_international_phone
@@ -456,7 +477,8 @@ export async function fulfillPaidEbookOrder(orderId, { forceChannel = null } = {
       .select('*')
       .single();
 
-    return serializePublicOrder(updatedOrder || { ...order, ...updates }, cfg.appUrl);
+    const catalog = await getDynamicEbooksCatalog({ includeInactive: false, includeStoragePath: false });
+    return serializePublicOrder(updatedOrder || { ...order, ...updates }, cfg.appUrl, catalog);
   } finally {
     inFlightFulfillments.delete(lockKey);
   }
@@ -496,7 +518,8 @@ export async function getAndSyncEbookOrderByToken(downloadToken) {
     return await fulfillPaidEbookOrder(order.id);
   }
 
-  return serializePublicOrder(order, cfg.appUrl);
+  const catalog = await getDynamicEbooksCatalog({ includeInactive: false, includeStoragePath: false });
+  return serializePublicOrder(order, cfg.appUrl, catalog);
 }
 
 let lastPaidDeliverySweepAt = 0;
@@ -679,7 +702,7 @@ export async function generatePaidOrderPersonalizedPdf({ downloadToken, slug }) 
     activeOrder = refreshed || activeOrder;
   }
 
-  const product = findEbookProductBySlug(cleanSlug);
+  const product = await findDynamicEbookProduct(cleanSlug, { includeInactive: true });
   if (!product) {
     const err = new Error('Volume solicitado não encontrado no catálogo.');
     err.statusCode = 404;
@@ -688,7 +711,7 @@ export async function generatePaidOrderPersonalizedPdf({ downloadToken, slug }) 
 
   const orderItems = Array.isArray(activeOrder.items) ? activeOrder.items : [];
   const isAllowed = activeOrder.is_complete_bundle
-    ? true // Quem comprou a Coleção Completa tem direito ao PDF Único Consolidado e também aos 8 individuais
+    ? true // Quem comprou a Coleção Completa tem direito ao PDF Único Consolidado e também aos volumes individuais
     : orderItems.some(
         (it) =>
           String(it.slug || '').toLowerCase() === product.slug.toLowerCase() ||
@@ -709,10 +732,11 @@ export async function generatePaidOrderPersonalizedPdf({ downloadToken, slug }) 
     year: 'numeric',
   });
 
-  const pdfBuffer = await generateEbookBilingualPdfBuffer({
+  const { pdfBuffer, fileName } = await resolveOfficialEbookPdf({
     slugOrId: product.slug,
     buyerName: activeOrder.buyer_name,
     purchaseDateStr,
+    includeInactive: true,
   });
 
   await supabaseAdmin
@@ -726,7 +750,7 @@ export async function generatePaidOrderPersonalizedPdf({ downloadToken, slug }) 
 
   return {
     pdfBuffer,
-    fileName: getEbookPdfFileName(product.slug),
+    fileName,
     buyerName: activeOrder.buyer_name,
   };
 }
@@ -737,13 +761,16 @@ export async function generatePaidOrderPersonalizedPdf({ downloadToken, slug }) 
 export async function listSuperAdminEbookOrders(limit = 50) {
   const cfg = getAsaasConfig();
   const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
-  const { data, error } = await supabaseAdmin
-    .from('izaque_ebook_orders')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(safeLimit);
+  const [{ data, error }, catalog] = await Promise.all([
+    supabaseAdmin
+      .from('izaque_ebook_orders')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(safeLimit),
+    getDynamicEbooksCatalog({ includeInactive: true, includeStoragePath: false }),
+  ]);
 
   if (error) throw error;
-  return (data || []).map((row) => serializePublicOrder(row, cfg.appUrl));
+  return (data || []).map((row) => serializePublicOrder(row, cfg.appUrl, catalog));
 }
 
