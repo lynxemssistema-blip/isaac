@@ -45,6 +45,7 @@ import {
   PanelLeftOpen,
   Menu,
   ChevronDown,
+  MessageCircle,
 } from 'lucide-react';
 import {
   fetchAdminMetrics,
