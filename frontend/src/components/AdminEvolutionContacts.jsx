@@ -38,6 +38,9 @@ import {
   Moon,
   Wifi,
   Battery,
+  Plus,
+  Trash2,
+  Copy,
 } from 'lucide-react';
 import {
   fetchAdminWhatsappOutreachOverview,
@@ -49,8 +52,12 @@ import {
   sendAdminWhatsappOutreachPreviewApi,
   updateAdminWhatsappSafetyApi,
   saveAdminWhatsappOutreachTemplatesApi,
+  createAdminWhatsappCustomTemplateApi,
+  updateAdminWhatsappCustomTemplateApi,
+  deleteAdminWhatsappCustomTemplateApi,
   updateAdminWhatsappContactNameApi,
 } from '../services/adminApi';
+import WhatsappCustomTemplateModal from './WhatsappCustomTemplateModal';
 import { fetchPublicEbooksStore } from '../services/ebookStoreApi';
 import { formatContactPhoneBadge } from '../utils/phoneUtils';
 import { formatBrazilTime, formatBrazilDateTime } from '../utils/dateTimeBrazil';
@@ -353,6 +360,13 @@ export default function AdminEvolutionContacts({ currentUser }) {
   const [visualizerDarkTheme, setVisualizerDarkTheme] = useState(true);
   const [visualizerRecipientPhone, setVisualizerRecipientPhone] = useState('+55 (31) 99557-4906');
   const templatesHydratedRef = useRef(false);
+
+  // Mensagens Personalizadas criadas pelo Admin (Editáveis, Duplicáveis e Disparáveis em 1 clique ou lote)
+  const [customTemplates, setCustomTemplates] = useState([]);
+  const [activeCustomTemplateId, setActiveCustomTemplateId] = useState('');
+  const [customTemplateModal, setCustomTemplateModal] = useState(null); // { mode: 'create' | 'edit', template } | null
+  const [deletingCustomTplId, setDeletingCustomTplId] = useState('');
+  const [sendingBulkCustom, setSendingBulkCustom] = useState(false);
 
   const unregisteredTextareaRef = useRef(null);
   const registeredTextareaRef = useRef(null);
@@ -696,6 +710,7 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
           intlUnregisteredTemplate: effectiveIntlUnreg,
           intlRegisteredTemplate: effectiveIntlReg,
         });
+        setCustomTemplates(Array.isArray(tplData.customTemplates) ? tplData.customTemplates : []);
 
         if (!templatesHydratedRef.current || opts.forceHydrateTemplates) {
           setUnregisteredImageUrl(effectiveImg);
@@ -996,6 +1011,213 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
       }
     }
     setShowPhoneVisualizerModal(true);
+  };
+
+  const activeCustomTemplate = useMemo(
+    () => customTemplates.find((t) => t.id === activeCustomTemplateId) || null,
+    [customTemplates, activeCustomTemplateId]
+  );
+
+  const handleCustomTemplateSaved = async (savedTpl, refreshedTemplates, wasCreate) => {
+    setCustomTemplateModal(null);
+    if (Array.isArray(refreshedTemplates?.customTemplates)) {
+      setCustomTemplates(refreshedTemplates.customTemplates);
+    }
+    if (savedTpl?.id && wasCreate) {
+      setActiveCustomTemplateId(savedTpl.id);
+    }
+    showToast(
+      wasCreate
+        ? `Nova mensagem personalizada "${savedTpl?.title}" criada e salva!`
+        : `Mensagem personalizada "${savedTpl?.title}" atualizada com sucesso!`
+    );
+    await loadOverview({ silent: true });
+  };
+
+  const handleDeleteCustomTemplate = async (tpl) => {
+    if (!tpl?.id || deletingCustomTplId) return;
+    if (!window.confirm(`Deseja excluir a mensagem personalizada "${tpl.title}"?`)) return;
+    try {
+      setDeletingCustomTplId(tpl.id);
+      setErrorMsg('');
+      const res = await deleteAdminWhatsappCustomTemplateApi(tpl.id);
+      const nextList = Array.isArray(res?.templates?.customTemplates)
+        ? res.templates.customTemplates
+        : customTemplates.filter((item) => item.id !== tpl.id);
+      setCustomTemplates(nextList);
+      if (activeCustomTemplateId === tpl.id) {
+        setActiveCustomTemplateId('');
+      }
+      if (visualizerFlowKey === `custom:${tpl.id}`) {
+        setVisualizerFlowKey('pt_unregistered');
+      }
+      showToast(`Mensagem personalizada "${tpl.title}" excluída.`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Erro ao excluir mensagem personalizada.');
+    } finally {
+      setDeletingCustomTplId('');
+    }
+  };
+
+  const handleApplyCustomTemplateToCampaign = (tpl, switchToSchedule = true) => {
+    if (!tpl) return;
+    if (tpl.sendWithImage && tpl.imageUrl) {
+      setUnregisteredImageUrl(tpl.imageUrl);
+    }
+    setCampTitle(tpl.title);
+    setUnregisteredTemplate(tpl.bodyPt);
+    setRegisteredTemplate(tpl.bodyPt);
+    setIntlUnregisteredTemplate(tpl.bodyEn || tpl.bodyPt);
+    setIntlRegisteredTemplate(tpl.bodyEn || tpl.bodyPt);
+    if (switchToSchedule) {
+      setSubTab('schedule');
+    }
+    showToast(
+      `Mensagem "${tpl.title}" carregada nos campos de disparo! Revise ou escolha os destinatários para enviar.`
+    );
+  };
+
+  const handleDirectSendCustomTemplate = async (contact, tpl) => {
+    if (!contact || !tpl) return;
+    const phone = contact.phone_digits;
+    const isIntl = Boolean(contact.is_international);
+    const key = `${phone}:custom:${tpl.id}`;
+    try {
+      setSendingPreviewKey(key);
+      setErrorMsg('');
+      const res = await sendAdminWhatsappOutreachPreviewApi({
+        phone,
+        flowType: tpl.sendWithImage ? 'unregistered_invite_image' : 'registered_plans_integration',
+        customImageUrl: tpl.sendWithImage ? tpl.imageUrl || unregisteredImageUrl : '',
+        customTemplate: isIntl ? tpl.bodyEn || tpl.bodyPt : tpl.bodyPt,
+        customTitle: `${tpl.title} (${phone})`,
+      });
+      if (res.outcome === 'sent') {
+        showToast(
+          `Mensagem "${tpl.title}" enviada com sucesso para ${contact.formatted_phone || phone}!`
+        );
+      } else {
+        setErrorMsg(`Resultado do disparo: ${res.outcome} ${res.error || res.reason || ''}`);
+      }
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err.message || 'Erro ao enviar mensagem personalizada.');
+    } finally {
+      setSendingPreviewKey('');
+    }
+  };
+
+  const handleBulkSendCustomTemplate = async (tpl) => {
+    if (!tpl || selectedContactIds.length === 0 || sendingBulkCustom) return;
+    try {
+      setSendingBulkCustom(true);
+      setErrorMsg('');
+      const res = await createAdminWhatsappCampaignApi({
+        title: `✨ ${tpl.title}`,
+        audienceType: 'selected',
+        contactIds: selectedContactIds,
+        scheduledAt: new Date().toISOString(),
+        minDelaySec: Number(minDelaySec) || 18,
+        maxDelaySec: Number(maxDelaySec) || 38,
+        dailyLimit: Number(dailyLimit) || 40,
+        windowStartHhmm: windowStart || '08:30',
+        windowEndHhmm: windowEnd || '20:00',
+        respectWindow: false,
+        forceFlowType: tpl.sendWithImage ? 'unregistered_invite_image' : 'registered_plans_integration',
+        unregisteredImageUrl: tpl.sendWithImage
+          ? tpl.imageUrl || unregisteredImageUrl
+          : unregisteredImageUrl,
+        unregisteredTemplate: tpl.bodyPt,
+        registeredTemplate: tpl.bodyPt,
+        intlUnregisteredTemplate: tpl.bodyEn || tpl.bodyPt,
+        intlRegisteredTemplate: tpl.bodyEn || tpl.bodyPt,
+      });
+      showToast(
+        `Fila "${tpl.title}" iniciada com ${res.queuedCount} contato(s)!`
+      );
+      setSelectedContactIds([]);
+      setSubTab('control');
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err.message || 'Erro ao iniciar envio em lote da mensagem personalizada.');
+    } finally {
+      setSendingBulkCustom(false);
+    }
+  };
+
+  const handleDuplicateDefaultAsCustom = (kind) => {
+    const map = {
+      pt_unregistered: {
+        title: 'Cópia • Convite Brasil (Com Imagem)',
+        sendWithImage: true,
+        imageUrl: unregisteredImageUrl,
+        bodyPt: unregisteredTemplate,
+        bodyEn: intlUnregisteredTemplate,
+      },
+      pt_registered: {
+        title: 'Cópia • Planos Grátis & Pago (BR)',
+        sendWithImage: false,
+        imageUrl: unregisteredImageUrl,
+        bodyPt: registeredTemplate,
+        bodyEn: intlRegisteredTemplate,
+      },
+      en_unregistered: {
+        title: 'Cópia • Invite EN-GB (With Image)',
+        sendWithImage: true,
+        imageUrl: unregisteredImageUrl,
+        bodyPt: unregisteredTemplate,
+        bodyEn: intlUnregisteredTemplate,
+      },
+      en_registered: {
+        title: 'Cópia • Plans EN-GB (Registered)',
+        sendWithImage: false,
+        imageUrl: unregisteredImageUrl,
+        bodyPt: registeredTemplate,
+        bodyEn: intlRegisteredTemplate,
+      },
+    };
+    const preset = map[kind] || map.pt_unregistered;
+    setCustomTemplateModal({ mode: 'create', template: preset });
+  };
+
+  const handlePromoteCustomTemplateAsDefault = async (tpl) => {
+    if (!tpl) return;
+    try {
+      setSavingTemplates(true);
+      setErrorMsg('');
+      const nextImg =
+        tpl.sendWithImage && tpl.imageUrl ? tpl.imageUrl : unregisteredImageUrl;
+      const updated = await saveAdminWhatsappOutreachTemplatesApi({
+        unregisteredImageUrl: nextImg,
+        unregisteredTemplate: tpl.bodyPt,
+        registeredTemplate,
+        intlUnregisteredTemplate: tpl.bodyEn || intlUnregisteredTemplate,
+        intlRegisteredTemplate,
+      });
+
+      const resolvedImg = updated.unregisteredImageUrl || nextImg;
+      const resolvedUnreg = updated.effectiveUnregisteredTemplate || tpl.bodyPt;
+      const resolvedIntlUnreg =
+        updated.effectiveIntlUnregisteredTemplate || tpl.bodyEn || intlUnregisteredTemplate;
+
+      setUnregisteredImageUrl(resolvedImg);
+      setUnregisteredTemplate(resolvedUnreg);
+      setIntlUnregisteredTemplate(resolvedIntlUnreg);
+      setSavedBaseline((prev) => ({
+        ...prev,
+        unregisteredImageUrl: resolvedImg,
+        unregisteredTemplate: resolvedUnreg,
+        intlUnregisteredTemplate: resolvedIntlUnreg,
+      }));
+      showToast(
+        `Mensagem "${tpl.title}" definida como MSG Padrão do botão "Convite c/ Imagem"!`
+      );
+      await loadOverview({ silent: true });
+    } catch (err) {
+      setErrorMsg(err.message || 'Erro ao definir mensagem como padrão.');
+    } finally {
+      setSavingTemplates(false);
+    }
   };
 
   const handleSaveTemplates = async () => {
@@ -1528,6 +1750,23 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                 )}
                 <span>{isIntl ? 'Send Plans (EN-GB)' : 'Planos Grátis & Pago'}</span>
               </button>
+
+              {activeCustomTemplate && (
+                <button
+                  type="button"
+                  disabled={Boolean(sendingPreviewKey)}
+                  onClick={() => handleDirectSendCustomTemplate(c, activeCustomTemplate)}
+                  className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
+                  title={`Enviar mensagem personalizada "${activeCustomTemplate.title}"`}
+                >
+                  {sendingPreviewKey === `${c.phone_digits}:custom:${activeCustomTemplate.id}` ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span className="truncate max-w-[140px]">Enviar: {activeCustomTemplate.title}</span>
+                </button>
+              )}
             </>
           ) : (
             <span className="text-[11px] text-stone-400 flex items-center gap-1">
@@ -1541,20 +1780,26 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
 
   // Simulador Realista de Tela do WhatsApp no Celular do Destinatário
   const renderSmartphoneWhatsAppVisualizer = ({ inModal = false } = {}) => {
-    const isIntlSim = visualizerFlowKey.startsWith('en_');
-    const isInviteWithImage =
-      visualizerFlowKey === 'pt_unregistered' ||
-      visualizerFlowKey === 'en_unregistered' ||
-      String(unregisteredImageUrl || '').includes('/ebooks/covers/');
+    const activeCustomSim = visualizerFlowKey.startsWith('custom:')
+      ? customTemplates.find((t) => t.id === visualizerFlowKey.slice('custom:'.length)) || null
+      : null;
 
-    const rawActiveTemplate =
-      visualizerFlowKey === 'pt_unregistered'
+    const isIntlSim = activeCustomSim ? false : visualizerFlowKey.startsWith('en_');
+    const isInviteWithImage = activeCustomSim
+      ? Boolean(activeCustomSim.sendWithImage)
+      : visualizerFlowKey === 'pt_unregistered' ||
+        visualizerFlowKey === 'en_unregistered' ||
+        String(unregisteredImageUrl || '').includes('/ebooks/covers/');
+
+    const rawActiveTemplate = activeCustomSim
+      ? activeCustomSim.bodyPt
+      : visualizerFlowKey === 'pt_unregistered'
         ? unregisteredTemplate
         : visualizerFlowKey === 'pt_registered'
-        ? registeredTemplate
-        : visualizerFlowKey === 'en_unregistered'
-        ? intlUnregisteredTemplate
-        : intlRegisteredTemplate;
+          ? registeredTemplate
+          : visualizerFlowKey === 'en_unregistered'
+            ? intlUnregisteredTemplate
+            : intlRegisteredTemplate;
 
     const sampleContextText = isIntlSim
       ? 'Your conversations remain safely stored in complete confidence whenever you wish to continue.'
@@ -1563,13 +1808,15 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
     const finalPreviewMessage = renderLivePreviewText(rawActiveTemplate, {
       sampleName: visualizerHasValidName ? visualizerSampleName : '',
       sampleContext:
-        visualizerFlowKey === 'pt_registered' || visualizerFlowKey === 'en_registered'
+        activeCustomSim || visualizerFlowKey === 'pt_registered' || visualizerFlowKey === 'en_registered'
           ? sampleContextText
           : '',
       isIntl: isIntlSim,
     });
 
-    const previewImgSrc = resolveInviteImagePreviewSrc(unregisteredImageUrl);
+    const previewImgSrc = resolveInviteImagePreviewSrc(
+      activeCustomSim?.imageUrl || unregisteredImageUrl
+    );
     const nowTimeStr = formatBrazilTime(new Date(), { hour: '2-digit', minute: '2-digit' }) || '14:32';
     const lines = finalPreviewMessage.split('\n');
 
@@ -1716,6 +1963,57 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                       {item.label}
                     </button>
                   ))}
+                </div>
+
+                {customTemplates.length > 0 && (
+                  <div className="pt-2 space-y-1.5">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                      Suas Mensagens Personalizadas:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {customTemplates.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => setVisualizerFlowKey(`custom:${tpl.id}`)}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                            visualizerFlowKey === `custom:${tpl.id}`
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-stone-50 dark:bg-slate-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-slate-700 hover:border-emerald-500'
+                          }`}
+                        >
+                          ✨ {tpl.title}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-200/70 dark:border-slate-700/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeCustomSim) {
+                        setCustomTemplateModal({ mode: 'edit', template: activeCustomSim });
+                      } else {
+                        if (inModal) setShowPhoneVisualizerModal(false);
+                        setTemplateLangFilter(visualizerFlowKey.startsWith('en_') ? 'en' : 'pt');
+                        setSubTab('templates');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>{activeCustomSim ? 'Editar Esta Mensagem' : 'Editar Texto desta MSG Padrão'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomTemplateModal({ mode: 'create', template: null })}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Criar Nova Mensagem</span>
+                  </button>
                 </div>
               </div>
 
@@ -2005,6 +2303,142 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
         </div>
       </div>
 
+      {/* MENSAGENS PERSONALIZADAS CRIADAS PELO ADMIN */}
+      <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/70 dark:from-emerald-950/25 dark:via-slate-900 dark:to-teal-950/20 border border-emerald-200 dark:border-emerald-800/60 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <h5 className="text-xs sm:text-sm font-serif font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-emerald-600" />
+              <span>Mensagens Personalizadas Criadas por Você ({customTemplates.length})</span>
+            </h5>
+            <p className="text-[11px] text-stone-600 dark:text-stone-400">
+              Crie quantas mensagens extras quiser (com ou sem imagem), visualize no simulador de celular e dispare para 1 contato ou em massa.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCustomTemplateModal({ mode: 'create', template: null })}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Criar Nova Mensagem</span>
+          </button>
+        </div>
+
+        {customTemplates.length === 0 ? (
+          <div className="p-4 rounded-2xl bg-white/80 dark:bg-slate-900/60 border border-dashed border-emerald-300 dark:border-emerald-800 text-center text-xs text-stone-500 dark:text-stone-400">
+            Nenhuma mensagem personalizada criada ainda. Clique em <strong>&ldquo;Criar Nova Mensagem&rdquo;</strong> acima ou em <strong>&ldquo;Duplicar como Nova&rdquo;</strong> em qualquer um dos 4 modelos padrões abaixo.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {customTemplates.map((tpl) => {
+              const isSelectedQuick = activeCustomTemplateId === tpl.id;
+              return (
+                <div
+                  key={tpl.id}
+                  className={`p-4 rounded-2xl border transition flex flex-col justify-between gap-3 ${
+                    isSelectedQuick
+                      ? 'bg-white dark:bg-slate-900 border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm'
+                      : 'bg-white/90 dark:bg-slate-900/80 border-stone-200 dark:border-slate-700'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-stone-900 dark:text-white">
+                        {tpl.title}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          tpl.sendWithImage
+                            ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            : 'bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                        }`}
+                      >
+                        {tpl.sendWithImage ? 'Com Imagem + Texto' : 'Só Texto'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-600 dark:text-stone-400 line-clamp-3 whitespace-pre-wrap">
+                      {tpl.bodyPt}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisualizerFlowKey(`custom:${tpl.id}`);
+                        setShowPhoneVisualizerModal(true);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Smartphone className="w-3 h-3 text-emerald-600" />
+                      <span>Celular</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCustomTemplateId(tpl.id);
+                        setSubTab('contacts');
+                        showToast(`Botão rápido "${tpl.title}" ativado na Lista de Contatos!`);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Usar nos Contatos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyCustomTemplateToCampaign(tpl, true)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Campanha
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingTemplates}
+                      onClick={() => handlePromoteCustomTemplateAsDefault(tpl)}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      title="Promover esta mensagem para ser a MSG Padrão do botão Convite c/ Imagem"
+                    >
+                      Definir como MSG Padrão
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomTemplateModal({ mode: 'edit', template: tpl })}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCustomTemplateModal({
+                          mode: 'create',
+                          template: { ...tpl, id: undefined, title: `${tpl.title} (Cópia)` },
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1 cursor-pointer"
+                      title="Duplicar esta mensagem"
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingCustomTplId === tpl.id}
+                      onClick={() => handleDeleteCustomTemplate(tpl)}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      title="Excluir mensagem personalizada"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* SELETOR RÁPIDO DE CAMPANHA DE EBOOK DEDICADO (THIAGO PRATA) */}
       <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-teal-50/60 to-stone-50 dark:from-slate-900 dark:via-teal-950/30 dark:to-slate-900 border border-amber-300/80 dark:border-amber-700/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="space-y-0.5">
@@ -2097,14 +2531,23 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                 <ImageIcon className="w-4 h-4" />
                 🇧🇷 1. Brasil (+55) — Não Cadastrados (Imagem + Convite)
               </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={() => handleRestoreDefaultTemplate('unregistered')}
-                className="text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Padrão BR
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateDefaultAsCustom('pt_unregistered')}
+                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Duplicar como Nova
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTemplates}
+                  onClick={() => handleRestoreDefaultTemplate('unregistered')}
+                  className="text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Padrão BR
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -2173,14 +2616,23 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                 <UserCheck className="w-4 h-4" />
                 🇧🇷 2. Brasil (+55) — Já Cadastrados (Planos Grátis &amp; Pago)
               </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={() => handleRestoreDefaultTemplate('registered')}
-                className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Padrão BR
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateDefaultAsCustom('pt_registered')}
+                  className="text-[11px] font-medium text-teal-700 dark:text-teal-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Duplicar como Nova
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTemplates}
+                  onClick={() => handleRestoreDefaultTemplate('registered')}
+                  className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Padrão BR
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -2253,14 +2705,23 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                 <Globe className="w-4 h-4" />
                 🇬🇧 3. Internacional (EN-GB) — Unregistered (Image + Invite)
               </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={() => handleRestoreDefaultTemplate('intl_unregistered')}
-                className="text-[11px] font-medium text-sky-800 dark:text-sky-300 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Default EN-GB
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateDefaultAsCustom('en_unregistered')}
+                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Duplicar como Nova
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTemplates}
+                  onClick={() => handleRestoreDefaultTemplate('intl_unregistered')}
+                  className="text-[11px] font-medium text-sky-800 dark:text-sky-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Default EN-GB
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -2329,14 +2790,23 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                 <Globe className="w-4 h-4" />
                 🇬🇧 4. Internacional (EN-GB) — Registered Members (Plans)
               </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={() => handleRestoreDefaultTemplate('intl_registered')}
-                className="text-[11px] font-medium text-indigo-800 dark:text-indigo-300 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Default EN-GB
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateDefaultAsCustom('en_registered')}
+                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Duplicar como Nova
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTemplates}
+                  onClick={() => handleRestoreDefaultTemplate('intl_registered')}
+                  className="text-[11px] font-medium text-indigo-800 dark:text-indigo-300 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Default EN-GB
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -3089,63 +3559,159 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             </div>
           </div>
 
-          {/* BARRA RÁPIDA DE ESCOLHA DA IMAGEM DE CONVITE (4 OPÇÕES) + BOTÃO VISUALIZADOR DO CELULAR */}
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50/75 dark:bg-amber-950/20 border border-amber-200/90 dark:border-amber-800/50 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-xs font-bold text-amber-950 dark:text-amber-200 flex flex-wrap items-center gap-1.5">
-                <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <span>Imagem Padrão do Convite para Novos Usuários (Escolha entre as 4 opções):</span>
+          {/* BARRA RÁPIDA DE ESCOLHA DA IMAGEM DE CONVITE (4 OPÇÕES) + EDIÇÃO / CRIAÇÃO DE MENSAGENS */}
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50/75 dark:bg-amber-950/20 border border-amber-200/90 dark:border-amber-800/50 space-y-3">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-amber-950 dark:text-amber-200 flex flex-wrap items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Imagem Padrão do Convite para Novos Usuários (Escolha entre as 4 opções):</span>
+                </div>
+                <p className="text-[11px] text-stone-600 dark:text-stone-300">
+                  Clique em uma das 4 artes abaixo para definir qual imagem acompanha o botão laranja <strong>&ldquo;Convite c/ Imagem&rdquo;</strong> e as campanhas de convite:
+                </p>
               </div>
-              <p className="text-[11px] text-stone-600 dark:text-stone-300">
-                Clique em uma das 4 artes abaixo para definir qual imagem acompanha o botão laranja <strong>&ldquo;Convite c/ Imagem&rdquo;</strong> e as campanhas de convite:
-              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {OFFICIAL_INVITE_IMAGE_OPTIONS.map((opt) => {
+                  const cleanCurrent = String(unregisteredImageUrl || '').split('#')[0].trim();
+                  const isSelectedImg =
+                    cleanCurrent === opt.url || cleanCurrent.endsWith(opt.previewSrc);
+
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={savingTemplates}
+                      onClick={() => handleSelectOfficialInviteImage(opt.url, true)}
+                      className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer ${
+                        isSelectedImg
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-slate-700 hover:border-amber-500'
+                      }`}
+                    >
+                      <img
+                        src={opt.previewSrc}
+                        alt={opt.shortTitle}
+                        className="w-8 h-8 rounded-lg object-cover border border-black/10 shrink-0 bg-black"
+                      />
+                      <div className="pr-1">
+                        <div className="text-[11px] font-bold leading-tight">{opt.shortTitle}</div>
+                        <div
+                          className={`text-[9.5px] ${
+                            isSelectedImg ? 'text-emerald-100' : 'text-stone-400'
+                          }`}
+                        >
+                          {isSelectedImg ? '✓ Ativa nos convites' : 'Clique p/ usar'}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenPhoneVisualizerForContact(null)}
+                  className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>Visualizar no Celular</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSubTab('templates')}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                  title="Editar o texto das 4 mensagens padrões (PT-BR e Inglês Britânico)"
+                >
+                  <FileEdit className="w-4 h-4" />
+                  <span>Editar MSGs Padrões</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCustomTemplateModal({ mode: 'create', template: null })}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                  title="Criar uma nova mensagem personalizada para usar nos contatos e campanhas"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Criar Nova MSG</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {OFFICIAL_INVITE_IMAGE_OPTIONS.map((opt) => {
-                const cleanCurrent = String(unregisteredImageUrl || '').split('#')[0].trim();
-                const isSelectedImg =
-                  cleanCurrent === opt.url || cleanCurrent.endsWith(opt.previewSrc);
+            {/* SELETOR RÁPIDO DE MENSAGENS PERSONALIZADAS CRIADAS PELO ADMIN */}
+            <div className="pt-2.5 border-t border-amber-200/80 dark:border-amber-800/40 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-950 dark:text-amber-200">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>
+                  Mensagens Personalizadas ({customTemplates.length}):
+                </span>
+                {customTemplates.length === 0 && (
+                  <span className="font-normal text-stone-600 dark:text-stone-400">
+                    Clique em &ldquo;Criar Nova MSG&rdquo; para adicionar outras mensagens além das 4 padrões.
+                  </span>
+                )}
+              </div>
 
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={savingTemplates}
-                    onClick={() => handleSelectOfficialInviteImage(opt.url, true)}
-                    className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer ${
-                      isSelectedImg
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-slate-700 hover:border-amber-500'
-                    }`}
+              {customTemplates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={activeCustomTemplateId}
+                    onChange={(e) => setActiveCustomTemplateId(e.target.value)}
+                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-emerald-400 dark:border-emerald-700 text-xs font-semibold text-stone-900 dark:text-white min-w-[230px] cursor-pointer"
                   >
-                    <img
-                      src={opt.previewSrc}
-                      alt={opt.shortTitle}
-                      className="w-8 h-8 rounded-lg object-cover border border-black/10 shrink-0 bg-black"
-                    />
-                    <div className="pr-1">
-                      <div className="text-[11px] font-bold leading-tight">{opt.shortTitle}</div>
-                      <div
-                        className={`text-[9.5px] ${
-                          isSelectedImg ? 'text-emerald-100' : 'text-stone-400'
-                        }`}
-                      >
-                        {isSelectedImg ? '✓ Ativa nos convites' : 'Clique p/ usar'}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+                    <option value="">✨ Selecionar Mensagem Personalizada p/ Envio Rápido...</option>
+                    {customTemplates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.sendWithImage ? '🖼️' : '💬'} {tpl.title}
+                      </option>
+                    ))}
+                  </select>
 
-              <button
-                type="button"
-                onClick={() => handleOpenPhoneVisualizerForContact(null)}
-                className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>Visualizar no Celular</span>
-              </button>
+                  {activeCustomTemplate && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisualizerFlowKey(`custom:${activeCustomTemplate.id}`);
+                          setShowPhoneVisualizerModal(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Celular</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomTemplateModal({ mode: 'edit', template: activeCustomTemplate })
+                        }
+                        className="px-2.5 py-1.5 rounded-xl bg-amber-600/15 hover:bg-amber-600/25 border border-amber-500/30 text-[11px] font-semibold text-amber-900 dark:text-amber-300 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Editar MSG</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyCustomTemplateToCampaign(activeCustomTemplate, true)}
+                        className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Usar em Campanha
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingTemplates}
+                        onClick={() => handlePromoteCustomTemplateAsDefault(activeCustomTemplate)}
+                        className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        title="Tornar esta a Mensagem Padrão do botão Convite c/ Imagem"
+                      >
+                        Definir como MSG Padrão
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -3218,6 +3784,23 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                     Enviar {buildEbookWhatsappPayload(quickEbookSlug)?.shortLabel || 'Página dos eBooks'} p/ Selecionados
                   </span>
                 </button>
+                {activeCustomTemplate && (
+                  <button
+                    type="button"
+                    disabled={sendingBulkCustom}
+                    onClick={() => handleBulkSendCustomTemplate(activeCustomTemplate)}
+                    className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {sendingBulkCustom ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span className="truncate max-w-[180px]">
+                      Enviar &ldquo;{activeCustomTemplate.title}&rdquo; p/ Selecionados
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -3814,6 +4397,18 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             </div>
           </div>
         </div>
+      )}
+
+      {customTemplateModal && (
+        <WhatsappCustomTemplateModal
+          mode={customTemplateModal.mode}
+          initialTemplate={customTemplateModal.template}
+          officialImageOptions={OFFICIAL_INVITE_IMAGE_OPTIONS}
+          defaultImageUrl={unregisteredImageUrl}
+          renderLivePreviewText={renderLivePreviewText}
+          onClose={() => setCustomTemplateModal(null)}
+          onSaved={handleCustomTemplateSaved}
+        />
       )}
     </div>
   );
