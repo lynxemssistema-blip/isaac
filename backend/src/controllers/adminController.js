@@ -1306,21 +1306,39 @@ export async function getAdminUserGroups(req, res) {
 
     if (groupsError) throw groupsError;
 
-    // Buscar membros para calcular contagem por grupo
-    const { data: members, error: membersError } = await supabaseAdmin
-      .from('izaque_user_group_members')
-      .select('group_id, user_id');
+    const [membersRes, waTaggedRes] = await Promise.all([
+      supabaseAdmin.from('izaque_user_group_members').select('group_id, user_id'),
+      supabaseAdmin
+        .from('izaque_whatsapp_contacts')
+        .select('id, app_user_id, contact_group_ids')
+        .neq('contact_group_ids', '[]')
+        .limit(2500),
+    ]);
 
-    if (membersError) throw membersError;
+    if (membersRes.error) throw membersRes.error;
 
-    const countMap = {};
-    (members || []).forEach((m) => {
-      countMap[m.group_id] = (countMap[m.group_id] || 0) + 1;
+    const memberSets = {};
+    const appUsersByGroup = {};
+    (membersRes.data || []).forEach((m) => {
+      if (!memberSets[m.group_id]) memberSets[m.group_id] = new Set();
+      if (!appUsersByGroup[m.group_id]) appUsersByGroup[m.group_id] = new Set();
+      memberSets[m.group_id].add(`user:${m.user_id}`);
+      appUsersByGroup[m.group_id].add(m.user_id);
+    });
+
+    (waTaggedRes.data || []).forEach((c) => {
+      const gList = Array.isArray(c.contact_group_ids) ? c.contact_group_ids : [];
+      gList.forEach((gid) => {
+        if (!gid) return;
+        if (!memberSets[gid]) memberSets[gid] = new Set();
+        if (c.app_user_id && appUsersByGroup[gid]?.has(c.app_user_id)) return;
+        memberSets[gid].add(`wa:${c.id}`);
+      });
     });
 
     const enriched = (groups || []).map((g) => ({
       ...g,
-      member_count: countMap[g.id] || 0,
+      member_count: memberSets[g.id] ? memberSets[g.id].size : 0,
     }));
 
     res.status(200).json(enriched);
@@ -1507,6 +1525,17 @@ export async function setUserAssignedGroups(req, res) {
       if (insertError) throw insertError;
     }
 
+    // Espelha os grupos também no registro do WhatsApp Web se este usuário tiver contato vinculado
+    await supabaseAdmin
+      .from('izaque_whatsapp_contacts')
+      .update({
+        contact_group_ids: Array.isArray(groupIds) ? groupIds : [],
+        updated_at: new Date().toISOString(),
+      })
+      .eq('app_user_id', userId)
+      .then(() => {})
+      .catch(() => {});
+
     res.status(200).json({ success: true, groupIds });
   } catch (error) {
     console.error('❌ Erro ao atualizar grupos do usuário:', error);
@@ -1541,20 +1570,33 @@ export async function sendGroupBroadcast(req, res) {
       return res.status(400).json({ error: 'Informe uma mensagem em texto ou anexe um áudio para disparo.' });
     }
 
-    // 1. Obter lista de usuários dos grupos selecionados com deduplicação (DISTINCT)
-    const { data: memberRows, error: membersError } = await supabaseAdmin
-      .from('izaque_user_group_members')
-      .select('user_id')
-      .in('group_id', target_group_ids);
+    // 1. Obter lista de usuários dos grupos selecionados + contatos WhatsApp marcados nesses grupos
+    const [membersRes, waContactsRes] = await Promise.all([
+      supabaseAdmin
+        .from('izaque_user_group_members')
+        .select('user_id')
+        .in('group_id', target_group_ids),
+      supabaseAdmin
+        .from('izaque_whatsapp_contacts')
+        .select('id, jid, phone_digits, comparable_phone, custom_name, app_full_name, push_name, app_user_id, opt_out, contact_group_ids')
+        .neq('contact_group_ids', '[]')
+        .limit(2500),
+    ]);
 
-    if (membersError) throw membersError;
+    if (membersRes.error) throw membersRes.error;
+
+    const targetGroupSet = new Set(target_group_ids);
+    const taggedWaContacts = (waContactsRes.data || []).filter((c) => {
+      const gIds = Array.isArray(c.contact_group_ids) ? c.contact_group_ids : [];
+      return gIds.some((gid) => targetGroupSet.has(gid));
+    });
 
     // Deduplicação: cria conjunto de IDs únicos
-    const uniqueUserIds = Array.from(new Set((memberRows || []).map((m) => m.user_id)));
+    const uniqueUserIds = Array.from(new Set((membersRes.data || []).map((m) => m.user_id)));
 
-    if (uniqueUserIds.length === 0) {
+    if (uniqueUserIds.length === 0 && taggedWaContacts.length === 0) {
       return res.status(400).json({
-        error: 'Nenhum usuário foi encontrado nos grupos selecionados para receber o comunicado.',
+        error: 'Nenhum usuário ou contato foi encontrado nos grupos selecionados para receber o comunicado.',
       });
     }
 
@@ -1584,16 +1626,19 @@ export async function sendGroupBroadcast(req, res) {
     };
 
     // 3. Carrega contas reais do app (izaque_profiles) e fichas (/inscricao)
-    const [realAppUsersRes, inscUsersRes] = await Promise.all([
-      supabaseAdmin
-        .from('izaque_profiles')
-        .select('id, full_name, phone, whatsapp_jid, whatsapp_opt_out, is_active')
-        .in('id', uniqueUserIds),
-      supabaseAdmin
-        .from('izaque_inscriptions')
-        .select('id, full_name, phone, is_active')
-        .in('id', uniqueUserIds),
-    ]);
+    const [realAppUsersRes, inscUsersRes] =
+      uniqueUserIds.length > 0
+        ? await Promise.all([
+            supabaseAdmin
+              .from('izaque_profiles')
+              .select('id, full_name, phone, whatsapp_jid, whatsapp_opt_out, is_active')
+              .in('id', uniqueUserIds),
+            supabaseAdmin
+              .from('izaque_inscriptions')
+              .select('id, full_name, phone, is_active')
+              .in('id', uniqueUserIds),
+          ])
+        : [{ data: [] }, { data: [] }];
 
     const realAppUsers = realAppUsersRes.data || [];
     const inscUsers = inscUsersRes.data || [];
@@ -1615,17 +1660,37 @@ export async function sendGroupBroadcast(req, res) {
       if (notifError) throw notifError;
     }
 
-    // 4. Se solicitado envio também no WhatsApp (Evolution API com proteção Anti-Ban 280ms-450ms e respeito ao opt-out)
+    // 4. Se solicitado envio também no WhatsApp (Evolution API com proteção Anti-Ban e deduplicação por telefone)
     let whatsappQueuedCount = 0;
     if (send_whatsapp) {
       const evoEnabled = await isEvolutionEnabledInDatabase();
       if (evoEnabled) {
-        const eligibleWhatsappTargets = [
-          ...realAppUsers.filter(
-            (u) => u.is_active !== false && !u.whatsapp_opt_out && (u.whatsapp_jid || u.phone)
-          ),
-          ...inscUsers.filter((i) => i.is_active !== false && i.phone),
-        ];
+        const seenPhoneKeys = new Set();
+        const eligibleWhatsappTargets = [];
+        const addTargetIfUnique = (target) => {
+          const rawPhone = target.whatsapp_jid || target.phone;
+          if (!rawPhone) return;
+          const compKey = String(rawPhone).replace(/\D/g, '').slice(-10);
+          if (compKey && seenPhoneKeys.has(compKey)) return;
+          if (compKey) seenPhoneKeys.add(compKey);
+          eligibleWhatsappTargets.push(target);
+        };
+
+        realAppUsers
+          .filter((u) => u.is_active !== false && !u.whatsapp_opt_out && (u.whatsapp_jid || u.phone))
+          .forEach(addTargetIfUnique);
+        inscUsers
+          .filter((i) => i.is_active !== false && i.phone)
+          .forEach(addTargetIfUnique);
+        taggedWaContacts
+          .filter((c) => !c.opt_out && (c.jid || c.phone_digits))
+          .forEach((c) =>
+            addTargetIfUnique({
+              whatsapp_jid: c.jid,
+              phone: c.phone_digits,
+              full_name: c.custom_name || c.app_full_name || c.push_name || '',
+            })
+          );
 
         whatsappQueuedCount = eligibleWhatsappTargets.length;
 

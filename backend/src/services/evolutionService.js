@@ -893,16 +893,80 @@ export function activateHumanTakeoverSilence(remoteJid, customDurationMs = HUMAN
 }
 
 let recentDbHumanEventsCache = { fetchedAt: 0, rows: [] };
+let contactAttendanceCache = { fetchedAt: 0, rows: [] };
+
+export function invalidateContactAttendanceCache() {
+  contactAttendanceCache = { fetchedAt: 0, rows: [] };
+}
+
+export function clearHumanTakeoverSilence(jidOrPhone) {
+  if (!jidOrPhone) return;
+  const cleanTarget = String(jidOrPhone).trim();
+  humanTakeoverUntilByTarget.delete(cleanTarget);
+  const compKey = extractComparablePhoneKey(cleanTarget);
+  if (compKey) {
+    humanTakeoverUntilByTarget.delete(compKey);
+  }
+  recentDbHumanEventsCache = { fetchedAt: 0, rows: [] };
+}
+
+async function getPersistedContactAttendance(jidOrPhone) {
+  if (!jidOrPhone) return null;
+  const now = Date.now();
+  const cleanTarget = String(jidOrPhone).trim();
+  const compKey = extractComparablePhoneKey(cleanTarget);
+
+  try {
+    if (now - contactAttendanceCache.fetchedAt > 3000) {
+      const { data } = await supabaseAdmin
+        .from('izaque_whatsapp_contacts')
+        .select('id, jid, comparable_phone, attendance_mode, ai_enabled, human_enabled')
+        .limit(2500);
+      contactAttendanceCache = { fetchedAt: now, rows: data || [] };
+    }
+
+    return (
+      contactAttendanceCache.rows.find(
+        (c) =>
+          c.jid === cleanTarget ||
+          (compKey && c.comparable_phone && c.comparable_phone === compKey)
+      ) || null
+    );
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Verifica se um humano enviou mensagem manual pelo número da Evolution (fromMe: true)
- * para este contato nas últimas 6 horas (em memória + fallback persistente no banco).
+ * Verifica se o Agente ISAAC está bloqueado para este contato:
+ * 1. Primeiro respeita o toggle persistido pelo SuperAdmin no WhatsWeb (`ai_enabled`, `human_enabled`, `attendance_mode`:
+ *    - `both`: Humano + Orquestrador ISAAC ativos ao mesmo tempo (NÃO silencia o agente!)
+ *    - `ai`: Somente Orquestrador ISAAC ativo
+ *    - `human` ou `paused`: Agente ISAAC desativado permanentemente até ser reativado)
+ * 2. Fallback p/ janela de 6h de Atendimento Humano (`fromMe` manual) para contatos sem linha persistida.
  */
 export async function isHumanTakeoverActiveForTarget(jidOrPhone) {
   if (!jidOrPhone) return { active: false, expiresAtIso: null };
   const now = Date.now();
   const cleanTarget = String(jidOrPhone).trim();
   const compKey = extractComparablePhoneKey(cleanTarget);
+
+  const persisted = await getPersistedContactAttendance(cleanTarget);
+  if (persisted) {
+    const mode = String(persisted.attendance_mode || 'both').toLowerCase();
+    const aiOn = persisted.ai_enabled !== false;
+    if (!aiOn || mode === 'human' || mode === 'paused') {
+      return {
+        active: true,
+        permanent: true,
+        mode: !aiOn && persisted.human_enabled !== false ? 'human' : mode,
+        expiresAtIso: null,
+      };
+    }
+    if (mode === 'both' || mode === 'ai') {
+      return { active: false, mode, expiresAtIso: null };
+    }
+  }
 
   const directExp = humanTakeoverUntilByTarget.get(cleanTarget) || 0;
   const compExp = compKey ? humanTakeoverUntilByTarget.get(compKey) || 0 : 0;

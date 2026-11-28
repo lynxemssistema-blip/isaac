@@ -14,6 +14,7 @@ import inscriptionRoutes from './routes/inscriptionRoutes.js';
 import evolutionRoutes from './routes/evolutionRoutes.js';
 import asaasRoutes from './routes/asaasRoutes.js';
 import superadminEbooksRoutes from './routes/superadminEbooksRoutes.js';
+import superadminWhatsappWebRoutes from './routes/superadminWhatsappWebRoutes.js';
 import ebookStoreRoutes from './routes/ebookStoreRoutes.js';
 import { startEvolutionDailyScheduler } from './services/evolutionService.js';
 import { startEvolutionOutreachScheduler } from './services/evolutionOutreachService.js';
@@ -103,6 +104,7 @@ app.use((req, res, next) => {
     req.path === '/api/chat/audio' ||
     req.path.startsWith('/api/webhooks/evolution') ||
     req.path.startsWith('/api/admin/pdf-campaigns') ||
+    req.path.startsWith('/api/superadmin/whatsapp') ||
     /^\/api\/admin\/agents\/[^/]+\/documents/.test(req.path);
   return isLargeUpload ? largeUploadJsonParser(req, res, next) : defaultJsonParser(req, res, next);
 });
@@ -149,6 +151,7 @@ app.use('/api', pdfCampaignRoutes);
 app.use('/api', inscriptionRoutes);
 app.use('/api', ebookStoreRoutes);
 app.use('/api', superadminEbooksRoutes);
+app.use('/api', superadminWhatsappWebRoutes);
 
 // Servir frontend compilado em produção se o diretório dist existir
 if (fs.existsSync(distPath)) {

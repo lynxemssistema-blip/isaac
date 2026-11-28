@@ -54,6 +54,7 @@ const SubscriberFeedbackModal = lazyWithRetry(() => import('./components/Subscri
 const WhatsappPlanModal = lazyWithRetry(() => import('./components/WhatsappPlanModal'));
 const TopicLandingPage = lazyWithRetry(() => import('./components/TopicLandingPage'));
 const SuperAdminEbooksPage = lazyWithRetry(() => import('./components/SuperAdminEbooksPage'));
+const SuperAdminWhatsAppWebPage = lazyWithRetry(() => import('./components/SuperAdminWhatsAppWebPage'));
 const EbookSalesPage = lazyWithRetry(() => import('./components/EbookSalesPage'));
 const EbookDownloadPage = lazyWithRetry(() => import('./components/EbookDownloadPage'));
 const EbookCartDrawer = lazyWithRetry(() => import('./components/EbookCartDrawer'));
@@ -122,6 +123,16 @@ function parseSuperAdminEbooksLocation() {
   return searchParams.has('superadmin_ebooks');
 }
 
+function parseSuperAdminWhatsappLocation() {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname || '/';
+  const searchParams = new URLSearchParams(window.location.search);
+  if (/^\/(?:superadmin\/)?whatsapp(?:\/.*)?$/i.test(pathname)) {
+    return true;
+  }
+  return searchParams.has('superadmin_whatsapp');
+}
+
 function parseEbookStoreLocation() {
   if (typeof window === 'undefined') return null;
   const pathname = window.location.pathname || '/';
@@ -156,6 +167,7 @@ export default function App() {
   const [isInscriptionRoute, setIsInscriptionRoute] = useState(() => parseInscriptionLocation());
   const [topicRoute, setTopicRoute] = useState(() => parseTopicLocation());
   const [isSuperAdminEbooksRoute, setIsSuperAdminEbooksRoute] = useState(() => parseSuperAdminEbooksLocation());
+  const [isSuperAdminWhatsappRoute, setIsSuperAdminWhatsappRoute] = useState(() => parseSuperAdminWhatsappLocation());
   const [ebookStoreRoute, setEbookStoreRoute] = useState(() => parseEbookStoreLocation());
   const [ebookDownloadRoute, setEbookDownloadRoute] = useState(() => parseEbookDownloadLocation());
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -600,6 +612,38 @@ export default function App() {
           profile={profile}
         />
         <EbookCartDrawer user={user} profile={profile} />
+      </Suspense>
+    );
+  }
+
+  // PÁGINA ISOLADA E EXCLUSIVA SUPERADMIN: WHATSWEB CLONE (/whatsapp ou /superadmin/whatsapp)
+  if (isSuperAdminWhatsappRoute) {
+    return (
+      <Suspense fallback={<LazyFallbackLoader />}>
+        <SuperAdminWhatsAppWebPage
+          user={user}
+          profile={profile}
+          loadingProfile={loadingProfile}
+          onOpenLogin={() => openAuthModal('login', '')}
+          onBackToApp={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/');
+            }
+            setIsSuperAdminWhatsappRoute(false);
+          }}
+        />
+        <AuthModal
+          isOpen={isAuthOpen}
+          initialMode={authInitialMode}
+          initialEmail={authInitialEmail}
+          onClose={() => setIsAuthOpen(false)}
+          onSuccess={(loggedUser, savedProfile) => {
+            setUser(loggedUser);
+            if (savedProfile) setProfile(savedProfile);
+            loadUserProfile(loggedUser);
+            setIsAuthOpen(false);
+          }}
+        />
       </Suspense>
     );
   }
