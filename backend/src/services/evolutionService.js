@@ -1074,21 +1074,71 @@ export async function processEvolutionWebhookPayload(eventParam, body = {}) {
     data?.fromMe === 'true';
   const inboundMsgId = key?.id || null;
 
-  const messageObj = data?.message || {};
-  const isAudioInbound = Boolean(
-    messageObj?.audioMessage ||
-      data?.messageType === 'audioMessage' ||
-      messageObj?.ephemeralMessage?.message?.audioMessage
-  );
+  const rawMsgObj = data?.message || {};
+  const unwrappedMsg =
+    rawMsgObj?.ephemeralMessage?.message ||
+    rawMsgObj?.viewOnceMessage?.message ||
+    rawMsgObj?.viewOnceMessageV2?.message ||
+    rawMsgObj?.documentWithCaptionMessage?.message ||
+    rawMsgObj;
 
-  const reactionEmoji = String(messageObj?.reactionMessage?.text || '').trim() || null;
+  const isAudioInbound = Boolean(
+    unwrappedMsg?.audioMessage || data?.messageType === 'audioMessage'
+  );
+  const imageMsg = unwrappedMsg?.imageMessage || null;
+  const videoMsg = unwrappedMsg?.videoMessage || null;
+  const docMsg = unwrappedMsg?.documentMessage || null;
+  const audioMsg = unwrappedMsg?.audioMessage || null;
+  const stickerMsg = unwrappedMsg?.stickerMessage || null;
+
+  const mediaCaption =
+    imageMsg?.caption || videoMsg?.caption || docMsg?.caption || null;
+
+  const reactionEmoji = String(unwrappedMsg?.reactionMessage?.text || '').trim() || null;
 
   let messageText =
-    messageObj?.conversation ||
-    messageObj?.extendedTextMessage?.text ||
-    messageObj?.ephemeralMessage?.message?.extendedTextMessage?.text ||
-    messageObj?.ephemeralMessage?.message?.conversation ||
+    unwrappedMsg?.conversation ||
+    unwrappedMsg?.extendedTextMessage?.text ||
     null;
+
+  const derivedMediaMeta = imageMsg
+    ? { mimetype: imageMsg.mimetype || 'image/jpeg', fileLength: Number(imageMsg.fileLength || 0) || null }
+    : audioMsg
+      ? { mimetype: audioMsg.mimetype || 'audio/ogg', seconds: Number(audioMsg.seconds || 0) || 0, ptt: Boolean(audioMsg.ptt) }
+      : videoMsg
+        ? { mimetype: videoMsg.mimetype || 'video/mp4', seconds: Number(videoMsg.seconds || 0) || 0 }
+        : docMsg
+          ? { mimetype: docMsg.mimetype || 'application/octet-stream', fileName: docMsg.fileName || docMsg.title || 'Documento' }
+          : null;
+
+  const auditTextFallback =
+    messageText ||
+    mediaCaption ||
+    (isAudioInbound
+      ? '[Áudio recebido]'
+      : imageMsg
+        ? '[Imagem recebida]'
+        : videoMsg
+          ? '[Vídeo recebido]'
+          : docMsg
+            ? `[Documento] ${docMsg.fileName || docMsg.title || 'Arquivo'}`
+            : stickerMsg
+              ? '[Figurinha recebida]'
+              : null);
+
+  const detectedMsgType =
+    data?.messageType ||
+    (isAudioInbound
+      ? 'audioMessage'
+      : imageMsg
+        ? 'imageMessage'
+        : videoMsg
+          ? 'videoMessage'
+          : docMsg
+            ? 'documentMessage'
+            : stickerMsg
+              ? 'stickerMessage'
+              : null);
 
   const compactPayload = {
     event: eventType,
@@ -1097,9 +1147,11 @@ export async function processEvolutionWebhookPayload(eventParam, body = {}) {
     sender: body?.sender || null,
     key,
     pushName: data?.pushName || null,
-    messageType: data?.messageType || (isAudioInbound ? 'audioMessage' : null),
+    messageType: detectedMsgType,
+    caption: mediaCaption ? String(mediaCaption).slice(0, 1500) : null,
+    mediaMeta: derivedMediaMeta,
     status: data?.status || null,
-    messageText: messageText ? String(messageText).slice(0, 2000) : null,
+    messageText: auditTextFallback ? String(auditTextFallback).slice(0, 2000) : null,
   };
 
   // BARREIRA IMEDIATA SOBERANA PARA fromMe === true (ZERO AÇÃO DO AGENTE):
@@ -1139,7 +1191,7 @@ export async function processEvolutionWebhookPayload(eventParam, body = {}) {
       remote_jid: remoteJid,
       matched_user_id: null,
       from_me: true,
-      message_text: messageText ? String(messageText).slice(0, 2000) : isAudioInbound ? '[Áudio enviado pelo humano]' : null,
+      message_text: auditTextFallback ? String(auditTextFallback).slice(0, 2000) : null,
       payload: compactPayload,
     });
 
@@ -1186,7 +1238,7 @@ export async function processEvolutionWebhookPayload(eventParam, body = {}) {
       remote_jid: remoteJid,
       matched_user_id: null,
       from_me: false,
-      message_text: messageText ? String(messageText).slice(0, 2000) : isAudioInbound ? '[Áudio recebido]' : null,
+      message_text: auditTextFallback ? String(auditTextFallback).slice(0, 2000) : null,
       payload: compactPayload,
     });
     console.log(
@@ -1225,7 +1277,7 @@ export async function processEvolutionWebhookPayload(eventParam, body = {}) {
     remote_jid: remoteJid,
     matched_user_id: matchedProfile?.id || null,
     from_me: false,
-    message_text: messageText ? String(messageText).slice(0, 2000) : isAudioInbound ? '[Áudio recebido]' : null,
+    message_text: auditTextFallback ? String(auditTextFallback).slice(0, 2000) : null,
     payload: compactPayload,
   });
 
