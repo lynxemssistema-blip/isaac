@@ -618,6 +618,17 @@ export default function AdminDashboard({ currentUser }) {
       id: 'whatsapp_comm',
       title: 'WhatsApp & Comunicação',
       items: [
+        ...(isSuperAdmin
+          ? [
+              {
+                id: 'whatsweb_clone',
+                label: 'WhatsWeb Clone (SuperAdmin)',
+                icon: MessageCircle,
+                tone: 'emerald',
+                href: '/whatsapp',
+              },
+            ]
+          : []),
         {
           id: 'whatsapp_contacts',
           label: 'Contatos WhatsApp & Envios',
@@ -774,6 +785,14 @@ export default function AdminDashboard({ currentUser }) {
           <div className="flex flex-wrap items-center gap-2">
             {isSuperAdmin && (
               <>
+                <a
+                  href="/whatsapp"
+                  className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm active:scale-95"
+                  title="WhatsWeb ISAAC exclusivo SuperAdmin (Atendimento Híbrido Humano/Agente + Grupos)"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsWeb (SuperAdmin)</span>
+                </a>
                 <a
                   href="/ebooks"
                   className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm active:scale-95"
