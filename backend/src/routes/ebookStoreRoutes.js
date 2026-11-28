@@ -1,9 +1,9 @@
 import express from 'express';
 import { extractBearerToken, verifySupabaseJwt } from '../middlewares/authMiddleware.js';
 import {
-  getPublicEbooksStorePayload,
-  findEbookProductBySlug,
-} from '../data/superadminEbooksCatalog.js';
+  getDynamicPublicStorePayload,
+  findDynamicEbookProduct,
+} from '../services/ebookCatalogService.js';
 import {
   createEbookAsaasOrder,
   getAndSyncEbookOrderByToken,
@@ -23,64 +23,74 @@ function resolvePublicBaseUrl(req) {
 }
 
 // 1. Catálogo Público da Loja de eBooks (Vitrine Principal + Carrinho)
-router.get('/public/ebooks', (req, res) => {
-  res.setHeader('Cache-Control', 'public, max-age=300');
-  const payload = getPublicEbooksStorePayload(resolvePublicBaseUrl(req));
-  return res.status(200).json(payload);
+router.get('/public/ebooks', async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    const payload = await getDynamicPublicStorePayload(resolvePublicBaseUrl(req));
+    return res.status(200).json(payload);
+  } catch (err) {
+    console.error('❌ [GET /api/public/ebooks]:', err.message);
+    return res.status(500).json({ error: 'Falha ao carregar catálogo de eBooks.' });
+  }
 });
 
 // 2. Dados da Página de Venda Dedicada de cada eBook ou da Coleção Completa
-router.get('/public/ebooks/:slug', (req, res) => {
-  const baseUrl = resolvePublicBaseUrl(req);
-  const storePayload = getPublicEbooksStorePayload(baseUrl);
-  const cleanSlug = String(req.params.slug || '').trim().toLowerCase();
+router.get('/public/ebooks/:slug', async (req, res) => {
+  try {
+    const baseUrl = resolvePublicBaseUrl(req);
+    const storePayload = await getDynamicPublicStorePayload(baseUrl);
+    const cleanSlug = String(req.params.slug || '').trim().toLowerCase();
 
-  let product = null;
-  if (cleanSlug === 'colecao-completa' || cleanSlug === 'bundle-all-8' || cleanSlug === 'todos') {
-    product = storePayload.bundle;
-  } else {
-    product =
-      storePayload.ebooks.find(
-        (v) => v.slug.toLowerCase() === cleanSlug || v.id.toLowerCase() === cleanSlug
-      ) || null;
+    let product = null;
+    if (cleanSlug === 'colecao-completa' || cleanSlug === 'bundle-all-8' || cleanSlug === 'todos') {
+      product = storePayload.bundle;
+    } else {
+      product =
+        storePayload.ebooks.find(
+          (v) => v.slug.toLowerCase() === cleanSlug || v.id.toLowerCase() === cleanSlug
+        ) || null;
+    }
+
+    if (!product) {
+      return res.status(404).json({ error: 'eBook não encontrado na loja oficial ISAAC®.' });
+    }
+
+    // Anexa informações enriquecidas completas dos capítulos para a página de venda dedicada
+    const fullInternal = await findDynamicEbookProduct(cleanSlug, { includeInactive: false });
+    const fullProduct = {
+      ...product,
+      chaptersDetail: Array.isArray(fullInternal?.chapters)
+        ? fullInternal.chapters.map((ch) => ({
+            number: ch.number,
+            title: ch.title,
+            clarityKey: ch.clarityKey,
+            frameworkTitle: ch.frameworkTitle,
+            frameworkItems: ch.frameworkItems,
+          }))
+        : [],
+      enChaptersDetail: Array.isArray(fullInternal?.enGb?.chapters)
+        ? fullInternal.enGb.chapters.map((ch) => ({
+            number: ch.number,
+            title: ch.title,
+            clarityKey: ch.clarityKey,
+            frameworkTitle: ch.frameworkTitle,
+          }))
+        : [],
+    };
+
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    return res.status(200).json({
+      meta: storePayload.meta,
+      author: storePayload.author,
+      pricing: storePayload.pricing,
+      bundle: storePayload.bundle,
+      product: fullProduct,
+      allEbooks: storePayload.ebooks,
+    });
+  } catch (err) {
+    console.error('❌ [GET /api/public/ebooks/:slug]:', err.message);
+    return res.status(500).json({ error: 'Falha ao carregar os dados do eBook.' });
   }
-
-  if (!product) {
-    return res.status(404).json({ error: 'eBook não encontrado na loja oficial ISAAC®.' });
-  }
-
-  // Anexa informações enriquecidas completas dos capítulos para a página de venda dedicada
-  const fullInternal = findEbookProductBySlug(cleanSlug);
-  const fullProduct = {
-    ...product,
-    chaptersDetail: Array.isArray(fullInternal?.chapters)
-      ? fullInternal.chapters.map((ch) => ({
-          number: ch.number,
-          title: ch.title,
-          clarityKey: ch.clarityKey,
-          frameworkTitle: ch.frameworkTitle,
-          frameworkItems: ch.frameworkItems,
-        }))
-      : [],
-    enChaptersDetail: Array.isArray(fullInternal?.enGb?.chapters)
-      ? fullInternal.enGb.chapters.map((ch) => ({
-          number: ch.number,
-          title: ch.title,
-          clarityKey: ch.clarityKey,
-          frameworkTitle: ch.frameworkTitle,
-        }))
-      : [],
-  };
-
-  res.setHeader('Cache-Control', 'public, max-age=300');
-  return res.status(200).json({
-    meta: storePayload.meta,
-    author: storePayload.author,
-    pricing: storePayload.pricing,
-    bundle: storePayload.bundle,
-    product: fullProduct,
-    allEbooks: storePayload.ebooks,
-  });
 });
 
 // 3. Checkout Direto Asaas (PIX QR Code + Link Direto Asaas Cartão/PIX/Boleto)

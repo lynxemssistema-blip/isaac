@@ -98,3 +98,88 @@ export async function fetchSuperAdminEbookOrders() {
   return data.orders || [];
 }
 
+function invalidatePublicStoreClientCache() {
+  cachedStoreCatalog = null;
+  cachedAt = 0;
+}
+
+export async function createSuperAdminEbook(payload) {
+  const res = await authFetch(`${BACKEND_URL}/api/superadmin/ebooks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao cadastrar novo eBook.');
+  }
+  invalidatePublicStoreClientCache();
+  return data.ebook;
+}
+
+export async function updateSuperAdminEbook(id, payload) {
+  const res = await authFetch(`${BACKEND_URL}/api/superadmin/ebooks/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao salvar alterações do eBook.');
+  }
+  invalidatePublicStoreClientCache();
+  return data.ebook;
+}
+
+export async function deleteSuperAdminEbook(id) {
+  const res = await authFetch(`${BACKEND_URL}/api/superadmin/ebooks/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao excluir eBook.');
+  }
+  invalidatePublicStoreClientCache();
+  return data;
+}
+
+export async function uploadSuperAdminEbookPdf(id, { fileName, base64Data }) {
+  const res = await authFetch(`${BACKEND_URL}/api/superadmin/ebooks/${encodeURIComponent(id)}/pdf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileName, base64Data }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao enviar arquivo PDF do eBook.');
+  }
+  invalidatePublicStoreClientCache();
+  return data.ebook;
+}
+
+export async function removeSuperAdminEbookPdf(id) {
+  const res = await authFetch(`${BACKEND_URL}/api/superadmin/ebooks/${encodeURIComponent(id)}/pdf`, {
+    method: 'DELETE',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao restaurar PDF automático.');
+  }
+  invalidatePublicStoreClientCache();
+  return data.ebook;
+}
+
+export async function uploadSuperAdminEbookCover(id, { fileName, mimeType, base64Data }) {
+  const res = await authFetch(`${BACKEND_URL}/api/superadmin/ebooks/${encodeURIComponent(id)}/cover`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileName, mimeType, base64Data }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao enviar imagem de capa do eBook.');
+  }
+  invalidatePublicStoreClientCache();
+  return data;
+}
+

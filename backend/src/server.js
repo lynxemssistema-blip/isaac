@@ -87,13 +87,17 @@ app.use(
   })
 );
 
-// Limite de 2MB padrão contra DoS de memória; 25MB exclusivo para rotas de áudio e upload de PDF/documentos
+// Limite de 2MB padrão contra DoS de memória; 25MB para áudio/docs e 40MB para upload de PDFs dos eBooks SuperAdmin
 const defaultJsonParser = express.json({ limit: '2mb' });
 const largeUploadJsonParser = express.json({ limit: '25mb' });
+const ebookUploadJsonParser = express.json({ limit: '40mb' });
 app.use((req, res, next) => {
   const ct = String(req.headers['content-type'] || '').toLowerCase();
   if (ct.startsWith('multipart/form-data')) {
     return next();
+  }
+  if (req.path.startsWith('/api/superadmin/ebooks')) {
+    return ebookUploadJsonParser(req, res, next);
   }
   const isLargeUpload =
     req.path === '/api/chat/audio' ||

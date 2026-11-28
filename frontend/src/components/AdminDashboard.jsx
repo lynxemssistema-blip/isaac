@@ -674,6 +674,17 @@ export default function AdminDashboard({ currentUser }) {
           icon: CreditCard,
           tone: 'emerald',
         },
+        ...(isSuperAdmin
+          ? [
+              {
+                id: 'ebooks_studio',
+                label: 'eBooks & PDFs (SuperAdmin)',
+                icon: BookOpen,
+                tone: 'amber',
+                href: '/ebooks',
+              },
+            ]
+          : []),
         {
           id: 'project',
           label: 'Gestão do Projeto',
@@ -728,6 +739,12 @@ export default function AdminDashboard({ currentUser }) {
   const activeMenuItem = allMenuItems.find((i) => i.id === activeTab) || allMenuItems[0];
 
   const handleSelectMenuTab = (tabId) => {
+    const targetItem = allMenuItems.find((i) => i.id === tabId);
+    if (targetItem?.href) {
+      setIsMobileMenuOpen(false);
+      window.location.href = targetItem.href;
+      return;
+    }
     setActiveTab(tabId);
     setIsMobileMenuOpen(false);
   };

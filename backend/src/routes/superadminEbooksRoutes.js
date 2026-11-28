@@ -1,15 +1,15 @@
 import express from 'express';
 import { requireSuperAdmin } from '../middlewares/authMiddleware.js';
 import {
-  EBOOK_COLLECTION_META,
-  EBOOK_STORE_PRICING,
-  COMPLETE_BUNDLE_PRODUCT,
-  ENRICHED_EBOOKS_CATALOG,
-} from '../data/superadminEbooksCatalog.js';
-import {
-  generateEbookBilingualPdfBuffer,
-  getEbookPdfFileName,
-} from '../services/ebookPdfService.js';
+  getDynamicEbooksCatalog,
+  createSuperAdminEbook,
+  updateSuperAdminEbook,
+  deleteSuperAdminEbook,
+  uploadSuperAdminEbookPdf,
+  removeSuperAdminEbookPdf,
+  uploadSuperAdminEbookCover,
+  resolveOfficialEbookPdf,
+} from '../services/ebookCatalogService.js';
 import { listSuperAdminEbookOrders } from '../services/ebookStoreService.js';
 
 const router = express.Router();
@@ -22,18 +22,112 @@ router.use('/superadmin', (req, res, next) => {
   return requireSuperAdmin(req, res, next);
 });
 
-router.get('/superadmin/ebooks', (req, res) => {
-  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-  return res.status(200).json({
-    collection: EBOOK_COLLECTION_META,
-    pricing: EBOOK_STORE_PRICING,
-    bundle: COMPLETE_BUNDLE_PRODUCT,
-    ebooks: ENRICHED_EBOOKS_CATALOG,
-  });
+router.get('/superadmin/ebooks', async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    const catalog = await getDynamicEbooksCatalog({
+      includeInactive: true,
+      forceRefresh: req.query?.refresh === '1',
+    });
+    return res.status(200).json({
+      collection: catalog.collection,
+      pricing: catalog.pricing,
+      bundle: catalog.bundle,
+      ebooks: catalog.ebooks,
+    });
+  } catch (err) {
+    console.error('❌ [GET /api/superadmin/ebooks]:', err.message);
+    return res.status(500).json({ error: err.message || 'Falha ao carregar acervo de eBooks.' });
+  }
 });
 
-// Download direto individual de cada eBook Bilíngue OU do PDF Único Consolidado (colecao-completa) pelo Superadmin
+router.post('/superadmin/ebooks', async (req, res) => {
+  try {
+    const created = await createSuperAdminEbook(req.body || {});
+    return res.status(201).json({
+      success: true,
+      ebook: created,
+    });
+  } catch (err) {
+    console.error('❌ [POST /api/superadmin/ebooks]:', err.message);
+    return res.status(400).json({ error: err.message || 'Não foi possível criar o eBook.' });
+  }
+});
+
+router.put('/superadmin/ebooks/:id', async (req, res) => {
+  try {
+    const updated = await updateSuperAdminEbook(req.params.id, req.body || {});
+    return res.status(200).json({
+      success: true,
+      ebook: updated,
+    });
+  } catch (err) {
+    console.error('❌ [PUT /api/superadmin/ebooks/:id]:', err.message);
+    return res.status(400).json({ error: err.message || 'Não foi possível atualizar o eBook.' });
+  }
+});
+
+router.delete('/superadmin/ebooks/:id', async (req, res) => {
+  try {
+    const result = await deleteSuperAdminEbook(req.params.id);
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    console.error('❌ [DELETE /api/superadmin/ebooks/:id]:', err.message);
+    return res.status(400).json({ error: err.message || 'Não foi possível excluir o eBook.' });
+  }
+});
+
+router.post('/superadmin/ebooks/:id/pdf', async (req, res) => {
+  try {
+    const { fileName, base64Data } = req.body || {};
+    const updated = await uploadSuperAdminEbookPdf(req.params.id, { fileName, base64Data });
+    return res.status(200).json({
+      success: true,
+      ebook: updated,
+    });
+  } catch (err) {
+    console.error('❌ [POST /api/superadmin/ebooks/:id/pdf]:', err.message);
+    return res.status(400).json({ error: err.message || 'Falha ao enviar PDF do eBook.' });
+  }
+});
+
+router.delete('/superadmin/ebooks/:id/pdf', async (req, res) => {
+  try {
+    const updated = await removeSuperAdminEbookPdf(req.params.id);
+    return res.status(200).json({
+      success: true,
+      ebook: updated,
+    });
+  } catch (err) {
+    console.error('❌ [DELETE /api/superadmin/ebooks/:id/pdf]:', err.message);
+    return res.status(400).json({ error: err.message || 'Falha ao restaurar PDF automático.' });
+  }
+});
+
+router.post('/superadmin/ebooks/:id/cover', async (req, res) => {
+  try {
+    const { fileName, mimeType, base64Data } = req.body || {};
+    const result = await uploadSuperAdminEbookCover(req.params.id, {
+      fileName,
+      mimeType,
+      base64Data,
+    });
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    console.error('❌ [POST /api/superadmin/ebooks/:id/cover]:', err.message);
+    return res.status(400).json({ error: err.message || 'Falha ao enviar capa do eBook.' });
+  }
+});
+
+// Download direto individual de cada eBook OU do Pacote Completo (colecao-completa) pelo Superadmin
+// Serve o PDF personalizado enviado pelo Superadmin se existir, ou gera o PDF Bilíngue dinâmico automaticamente.
 router.get('/superadmin/ebooks/pdf/:slug', async (req, res) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store, max-age=0');
@@ -48,13 +142,14 @@ router.get('/superadmin/ebooks/pdf/:slug', async (req, res) => {
       year: 'numeric',
     });
 
-    const pdfBuffer = await generateEbookBilingualPdfBuffer({
+    const { pdfBuffer, fileName, isCustomPdf } = await resolveOfficialEbookPdf({
       slugOrId: slug,
       buyerName: dedicationName,
       purchaseDateStr: todayStr,
+      includeInactive: true,
     });
-    const fileName = getEbookPdfFileName(slug);
 
+    res.setHeader('X-Ebook-Pdf-Source', isCustomPdf ? 'custom-upload' : 'auto-bilingual');
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', String(pdfBuffer.length));
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
@@ -62,7 +157,7 @@ router.get('/superadmin/ebooks/pdf/:slug', async (req, res) => {
   } catch (err) {
     console.error('❌ [GET /api/superadmin/ebooks/pdf/:slug]:', err.message);
     return res.status(400).json({
-      error: err.message || 'Não foi possível gerar o PDF solicitado.',
+      error: err.message || 'Não foi possível gerar ou baixar o PDF solicitado.',
     });
   }
 });
