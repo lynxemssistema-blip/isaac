@@ -171,6 +171,7 @@ export default function AdminProjectPlanning({ currentUser }) {
   // Modais
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
+  const [viewingTaskId, setViewingTaskId] = useState(null);
 
   const [isMilestoneModalOpen, setIsMilestoneModalOpen] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState(null);
@@ -252,6 +253,20 @@ export default function AdminProjectPlanning({ currentUser }) {
   useEffect(() => {
     loadDiscussionMessages(selectedDiscussionId);
   }, [selectedDiscussionId]);
+
+  const viewingTask = useMemo(
+    () => tasks.find((t) => t.id === viewingTaskId) || null,
+    [tasks, viewingTaskId]
+  );
+
+  useEffect(() => {
+    if (!viewingTaskId) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setViewingTaskId(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [viewingTaskId]);
 
   const activeDiscussion = useMemo(
     () => discussions.find((d) => d.id === selectedDiscussionId) || null,
@@ -1091,7 +1106,15 @@ export default function AdminProjectPlanning({ currentUser }) {
                   {colTasks.map((task) => (
                     <div
                       key={task.id}
-                      className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-stone-200/80 dark:border-slate-700 shadow-xs hover:shadow-md transition-all space-y-3 group"
+                      onClick={() => setViewingTaskId(task.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && e.target === e.currentTarget) {
+                          setViewingTaskId(task.id);
+                        }
+                      }}
+                      className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-stone-200/80 dark:border-slate-700 hover:border-teal-600/50 dark:hover:border-teal-500/50 shadow-xs hover:shadow-md transition-all space-y-3 group cursor-pointer"
                     >
                       {/* Topo do Card: Etapa e Prioridade */}
                       <div className="flex items-center justify-between gap-2">
@@ -1145,7 +1168,10 @@ export default function AdminProjectPlanning({ currentUser }) {
                       </div>
 
                       {/* Rodapé de Ações do Card */}
-                      <div className="pt-1 flex items-center justify-between">
+                      <div
+                        className="pt-1 flex items-center justify-between"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {/* Seletor Rápido de Status */}
                         <select
                           value={task.status}
@@ -1308,16 +1334,18 @@ export default function AdminProjectPlanning({ currentUser }) {
                   {milestoneTasks.map((task) => (
                     <div
                       key={task.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200/60 dark:border-slate-700/60 hover:border-teal-600/30 transition"
+                      onClick={() => setViewingTaskId(task.id)}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200/60 dark:border-slate-700/60 hover:border-teal-600/40 transition cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <button
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
                             handleUpdateTaskStatus(
                               task.id,
                               task.status === 'completed' ? 'in_progress' : 'completed'
-                            )
-                          }
+                            );
+                          }}
                           className={`w-5 h-5 rounded-md border flex items-center justify-center transition shrink-0 ${
                             task.status === 'completed'
                               ? 'bg-emerald-600 border-emerald-600 text-white'
@@ -1356,7 +1384,10 @@ export default function AdminProjectPlanning({ currentUser }) {
 
                         {task.member?.email && task.status !== 'completed' && (
                           <button
-                            onClick={() => handleTriggerReminder(task)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleTriggerReminder(task);
+                            }}
                             disabled={sendingReminderId === task.id}
                             className="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100 text-[11px] font-medium transition flex items-center gap-1"
                           >
@@ -1400,7 +1431,11 @@ export default function AdminProjectPlanning({ currentUser }) {
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-slate-700/60">
                 {filteredTasks.map((task) => (
-                  <tr key={task.id} className="hover:bg-stone-50/80 dark:hover:bg-slate-700/30 transition">
+                  <tr
+                    key={task.id}
+                    onClick={() => setViewingTaskId(task.id)}
+                    className="hover:bg-stone-50/80 dark:hover:bg-slate-700/30 transition cursor-pointer"
+                  >
                     <td className="py-3.5 px-4 font-medium text-stone-900 dark:text-stone-100 max-w-xs">
                       <div className="truncate">{task.title}</div>
                       {task.description && (
@@ -1442,7 +1477,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                       </span>
                     </td>
                     <td className="py-3.5 px-4">{getDueDateBadge(task.due_date, task.status)}</td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                       <select
                         value={task.status}
                         onChange={(e) => handleUpdateTaskStatus(task.id, e.target.value)}
@@ -1455,7 +1490,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                         ))}
                       </select>
                     </td>
-                    <td className="py-3.5 px-4 text-right">
+                    <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         {task.member?.email && task.status !== 'completed' && (
                           <button
@@ -2093,6 +2128,161 @@ export default function AdminProjectPlanning({ currentUser }) {
       )}
 
       {/* ========================================================================= */}
+      {/* MODAL: DETALHES SIMPLES DA ATIVIDADE (AO CLICAR NO CARD) */}
+      {/* ========================================================================= */}
+      {viewingTask && (
+        <div
+          onClick={() => setViewingTaskId(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+          >
+            {/* Topo: Etapa, Prioridade, Status e Fechar */}
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100 dark:border-slate-700">
+              <div className="flex flex-wrap items-center gap-2">
+                {viewingTask.milestone ? (
+                  <span
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium"
+                    style={{
+                      backgroundColor: `${viewingTask.milestone.color || '#0f766e'}18`,
+                      color: viewingTask.milestone.color || '#0f766e',
+                    }}
+                  >
+                    {viewingTask.milestone.title}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg text-[11px] bg-stone-100 dark:bg-slate-700 text-stone-500 dark:text-stone-300">
+                    Sem etapa
+                  </span>
+                )}
+
+                <span
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                    PRIORITY_BADGES[viewingTask.priority]?.bg || PRIORITY_BADGES.medium.bg
+                  }`}
+                >
+                  Prioridade: {PRIORITY_BADGES[viewingTask.priority]?.label || 'Média'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setViewingTaskId(null)}
+                aria-label="Fechar detalhes"
+                className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Título e Descrição Completa */}
+            <div className="space-y-2.5">
+              <h3 className="text-lg font-serif font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                {viewingTask.title}
+              </h3>
+
+              <div className="p-4 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200/70 dark:border-slate-700/70">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1.5">
+                  Descrição
+                </span>
+                <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 whitespace-pre-wrap leading-relaxed">
+                  {viewingTask.description?.trim() || 'Sem descrição cadastrada.'}
+                </p>
+              </div>
+            </div>
+
+            {/* Informações Principais */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-2xl bg-stone-50/70 dark:bg-slate-900/40 border border-stone-200/60 dark:border-slate-700/60 space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 block">
+                  Responsável
+                </span>
+                {viewingTask.member ? (
+                  <div>
+                    <p className="font-semibold text-stone-900 dark:text-stone-100">
+                      {viewingTask.member.name}
+                    </p>
+                    {viewingTask.member.role_title && (
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {viewingTask.member.role_title}
+                      </p>
+                    )}
+                    {viewingTask.member.email && (
+                      <p className="text-[11px] text-stone-400 truncate">{viewingTask.member.email}</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-stone-400">Não atribuído</p>
+                )}
+              </div>
+
+              <div className="p-3 rounded-2xl bg-stone-50/70 dark:bg-slate-900/40 border border-stone-200/60 dark:border-slate-700/60 space-y-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 block">
+                  Prazo & Status
+                </span>
+                <div>{getDueDateBadge(viewingTask.due_date, viewingTask.status) || <span className="text-stone-400">Sem prazo definido</span>}</div>
+                {viewingTask.start_date && (
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                    Início: {new Date(viewingTask.start_date + 'T12:00:00Z').toLocaleDateString('pt-BR')}
+                  </p>
+                )}
+                {viewingTask.completed_at && (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                    Concluída em: {new Date(viewingTask.completed_at).toLocaleDateString('pt-BR')}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Rodapé: Status rápido + Ações */}
+            <div className="pt-3 border-t border-stone-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+              <select
+                value={viewingTask.status}
+                onChange={(e) => handleUpdateTaskStatus(viewingTask.id, e.target.value)}
+                className="text-xs bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl px-3 py-2 text-stone-700 dark:text-stone-200 focus:outline-none focus:border-teal-600"
+              >
+                {STATUS_COLUMNS.map((col) => (
+                  <option key={col.id} value={col.id}>
+                    Status: {col.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {viewingTask.member?.email && viewingTask.status !== 'completed' && (
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerReminder(viewingTask)}
+                    disabled={sendingReminderId === viewingTask.id}
+                    className="px-3.5 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 hover:bg-teal-100 text-xs font-medium transition flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Send className={`w-3.5 h-3.5 ${sendingReminderId === viewingTask.id ? 'animate-spin' : ''}`} />
+                    <span>Cobrar por E-mail</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingTask;
+                    setViewingTaskId(null);
+                    setEditingTask(target);
+                    setIsTaskModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium shadow-sm transition flex items-center gap-1.5"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Editar Atividade</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* MODAL: CRIAR / EDITAR ATIVIDADE */}
       {/* ========================================================================= */}
       {isTaskModalOpen && (
@@ -2110,7 +2300,11 @@ export default function AdminProjectPlanning({ currentUser }) {
               </button>
             </div>
 
-            <form onSubmit={handleSaveTask} className="space-y-4 text-xs sm:text-sm">
+            <form
+              key={editingTask?.id || 'new-task'}
+              onSubmit={handleSaveTask}
+              className="space-y-4 text-xs sm:text-sm"
+            >
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
                   Título da Atividade *
