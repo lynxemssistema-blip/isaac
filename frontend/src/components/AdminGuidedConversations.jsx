@@ -24,6 +24,8 @@ import {
   ArrowDown,
   X,
   Loader2,
+  List,
+  LayoutGrid,
 } from 'lucide-react';
 import {
   fetchAdminGuidedConversations,
@@ -49,7 +51,22 @@ export default function AdminGuidedConversations({ agents = [] }) {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [viewMode, setViewMode] = useState(() => {
+    if (typeof window === 'undefined') return 'list';
+    return localStorage.getItem('isaac_admin_guided_view_mode') || 'list';
+  });
   const [feedbackMsg, setFeedbackMsg] = useState('');
+
+  const handleChangeViewMode = (mode) => {
+    setViewMode(mode);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('isaac_admin_guided_view_mode', mode);
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
 
   // Estado do formulário de criação/edição
   const [isEditing, setIsEditing] = useState(false);
@@ -327,8 +344,8 @@ export default function AdminGuidedConversations({ agents = [] }) {
         </div>
       </div>
 
-      {/* Filtros e Busca */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      {/* Filtros, Busca e Seletor Lista/Cards */}
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
         <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
           <input
@@ -354,6 +371,33 @@ export default function AdminGuidedConversations({ agents = [] }) {
             ))}
           </select>
         )}
+
+        <div className="inline-flex items-center p-1 rounded-xl bg-white/70 dark:bg-stone-900/80 border border-stone-200 dark:border-stone-800 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleChangeViewMode('list')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              viewMode === 'list'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            <span>Lista</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleChangeViewMode('cards')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              viewMode === 'cards'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>Cards</span>
+          </button>
+        </div>
       </div>
 
       {/* Modal / Formulário de Edição & Criação */}
@@ -671,6 +715,90 @@ export default function AdminGuidedConversations({ agents = [] }) {
             <Plus className="w-4 h-4" />
             Criar Primeira Conversa Direcionada
           </button>
+        </div>
+      ) : viewMode === 'list' ? (
+        <div className="space-y-2">
+          {filteredConversations.map((conv) => {
+            const assignedAgent = agents.find((a) => a.slug === conv.agent_slug);
+            const questionsCount = Array.isArray(conv.questions) ? conv.questions.length : 0;
+
+            return (
+              <div
+                key={conv.id}
+                className="bg-white/80 dark:bg-stone-900/80 backdrop-blur-md rounded-2xl border border-stone-200/90 dark:border-stone-800 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs hover:border-emerald-500/40 transition"
+              >
+                <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    {renderIcon(conv.icon, 'w-4 h-4')}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-serif font-bold text-stone-900 dark:text-white text-sm truncate">
+                        {conv.title}
+                      </h3>
+                      <span className="px-2 py-0.5 bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 rounded-md text-[10px] font-semibold uppercase shrink-0">
+                        {conv.category || 'Geral'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                      {conv.description || 'Sem descrição cadastrada.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                  <span className="text-[11px] text-stone-500 dark:text-stone-400 truncate max-w-[140px]">
+                    {assignedAgent?.name || conv.agent_slug}
+                  </span>
+
+                  <span className="px-2 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[11px] font-semibold">
+                    {questionsCount} {questionsCount === 1 ? 'pergunta' : 'perguntas'}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(conv)}
+                    title={conv.is_active ? 'Clique para ocultar dos usuários' : 'Clique para publicar para todos'}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${
+                      conv.is_active
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25'
+                        : 'bg-stone-500/10 text-stone-500 dark:text-stone-400 border border-stone-500/20'
+                    }`}
+                  >
+                    {conv.is_active ? (
+                      <>
+                        <Eye className="w-3 h-3" />
+                        <span>Visível</span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="w-3 h-3" />
+                        <span>Oculto</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(conv)}
+                    className="p-1.5 rounded-xl text-stone-500 hover:text-amber-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition cursor-pointer"
+                    title="Editar tema e perguntas"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(conv)}
+                    className="p-1.5 rounded-xl text-stone-500 hover:text-rose-500 hover:bg-stone-100 dark:hover:bg-stone-800 transition cursor-pointer"
+                    title="Excluir conversa direcionada"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
