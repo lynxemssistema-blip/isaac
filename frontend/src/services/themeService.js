@@ -6,7 +6,7 @@
  * `MULTI_THEME_ENABLED` para `true`.
  */
 
-export const MULTI_THEME_ENABLED = false;
+export const MULTI_THEME_ENABLED = true;
 export const LOCKED_ACTIVE_THEME_ID = 'gold';
 
 export const ALL_THEMES = [

@@ -21,6 +21,9 @@ import {
   createCustomOutreachTemplate,
   updateCustomOutreachTemplate,
   deleteCustomOutreachTemplate,
+  getSavedOutreachInviteImages,
+  uploadOutreachInviteImage,
+  deleteOutreachInviteImage,
   processOutreachQueueTick,
 } from '../services/evolutionOutreachService.js';
 
@@ -321,6 +324,39 @@ router.delete('/admin/whatsapp/outreach/custom-templates/:id', async (req, res) 
     res.status(200).json(result);
   } catch (err) {
     res.status(400).json({ error: err.message || 'Erro ao excluir mensagem personalizada.' });
+  }
+});
+
+router.get('/admin/whatsapp/outreach/images', async (req, res) => {
+  try {
+    const images = await getSavedOutreachInviteImages();
+    res.status(200).json({ images });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Erro ao carregar imagens de convite.' });
+  }
+});
+
+router.post('/admin/whatsapp/outreach/images', async (req, res) => {
+  try {
+    const result = await uploadOutreachInviteImage({
+      title: req.body?.title,
+      subtitle: req.body?.subtitle,
+      fileName: req.body?.fileName,
+      mimeType: req.body?.mimeType,
+      base64Data: req.body?.base64Data,
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao inserir imagem de convite.' });
+  }
+});
+
+router.delete('/admin/whatsapp/outreach/images/:id', async (req, res) => {
+  try {
+    const result = await deleteOutreachInviteImage(req.params.id);
+    res.status(200).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao excluir imagem de convite.' });
   }
 });
 

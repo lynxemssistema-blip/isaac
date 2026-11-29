@@ -41,6 +41,12 @@ import {
   Plus,
   Trash2,
   Copy,
+  Table2,
+  LayoutGrid,
+  Upload,
+  ChevronUp,
+  ChevronDown,
+  ChevronsUpDown,
 } from 'lucide-react';
 import {
   fetchAdminWhatsappOutreachOverview,
@@ -55,6 +61,8 @@ import {
   createAdminWhatsappCustomTemplateApi,
   updateAdminWhatsappCustomTemplateApi,
   deleteAdminWhatsappCustomTemplateApi,
+  uploadAdminOutreachInviteImageApi,
+  deleteAdminOutreachInviteImageApi,
   updateAdminWhatsappContactNameApi,
 } from '../services/adminApi';
 import WhatsappCustomTemplateModal from './WhatsappCustomTemplateModal';
@@ -93,12 +101,13 @@ const OFFICIAL_INVITE_IMAGE_OPTIONS = [
   },
 ];
 
-function resolveInviteImagePreviewSrc(rawUrl) {
+function resolveInviteImagePreviewSrc(rawUrl, optionsList = OFFICIAL_INVITE_IMAGE_OPTIONS) {
   const clean = String(rawUrl || '').split('#')[0].trim();
-  const matched = OFFICIAL_INVITE_IMAGE_OPTIONS.find(
-    (opt) => clean === opt.url || clean.endsWith(opt.previewSrc)
+  const list = Array.isArray(optionsList) && optionsList.length > 0 ? optionsList : OFFICIAL_INVITE_IMAGE_OPTIONS;
+  const matched = list.find(
+    (opt) => clean === opt.url || (opt.previewSrc && clean.endsWith(opt.previewSrc))
   );
-  if (matched) return matched.previewSrc;
+  if (matched) return matched.previewSrc || matched.url;
   return clean || '/og-isaac-cover.jpg';
 }
 
@@ -367,6 +376,39 @@ export default function AdminEvolutionContacts({ currentUser }) {
   const [customTemplateModal, setCustomTemplateModal] = useState(null); // { mode: 'create' | 'edit', template } | null
   const [deletingCustomTplId, setDeletingCustomTplId] = useState('');
   const [sendingBulkCustom, setSendingBulkCustom] = useState(false);
+
+  // Galeria dinâmica de Imagens de Convite (Inserir / Excluir) + Tabela/Cards + Seções Recolhíveis
+  const [inviteImages, setInviteImages] = useState(OFFICIAL_INVITE_IMAGE_OPTIONS);
+  const [uploadingInviteImg, setUploadingInviteImg] = useState(false);
+  const [deletingInviteImgId, setDeletingInviteImgId] = useState(null);
+  const inviteImageInputRef = useRef(null);
+
+  const [templatesViewMode, setTemplatesViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('isaac_admin_templates_view_mode') || 'table';
+    } catch {
+      return 'table';
+    }
+  });
+  const [editingDefaultKey, setEditingDefaultKey] = useState(null);
+  const [openTplSections, setOpenTplSections] = useState(() => {
+    const defaults = { custom: true, ebookPreset: true, visualizer: true, defaults: true };
+    try {
+      const saved = JSON.parse(localStorage.getItem('isaac_admin_outreach_tpl_sections') || 'null');
+      return saved && typeof saved === 'object' ? { ...defaults, ...saved } : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+  const [openContactBanners, setOpenContactBanners] = useState(() => {
+    const defaults = { ebookBar: true, inviteBar: true };
+    try {
+      const saved = JSON.parse(localStorage.getItem('isaac_admin_outreach_contact_banners') || 'null');
+      return saved && typeof saved === 'object' ? { ...defaults, ...saved } : defaults;
+    } catch {
+      return defaults;
+    }
+  });
 
   const unregisteredTextareaRef = useRef(null);
   const registeredTextareaRef = useRef(null);
@@ -711,6 +753,9 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
           intlRegisteredTemplate: effectiveIntlReg,
         });
         setCustomTemplates(Array.isArray(tplData.customTemplates) ? tplData.customTemplates : []);
+        if (Array.isArray(tplData.inviteImages) && tplData.inviteImages.length > 0) {
+          setInviteImages(tplData.inviteImages);
+        }
 
         if (!templatesHydratedRef.current || opts.forceHydrateTemplates) {
           setUnregisteredImageUrl(effectiveImg);
@@ -981,13 +1026,140 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
         ...prev,
         unregisteredImageUrl: nextImg,
       }));
-      const opt = OFFICIAL_INVITE_IMAGE_OPTIONS.find((item) => item.url === optionUrl);
+      const opt = inviteImages.find((item) => item.url === optionUrl);
       showToast(`Imagem oficial de convite selecionada e salva: "${opt?.shortTitle || 'Capa ISAAC'}"!`);
     } catch (err) {
       setErrorMsg(err.message || 'Falha ao salvar a imagem de convite selecionada.');
     } finally {
       setSavingTemplates(false);
     }
+  };
+
+  const handleUploadInviteImageFile = (file) => {
+    if (!file || uploadingInviteImg) return;
+    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    const mimeType = String(file.type || '').toLowerCase();
+    if (!allowedMimes.includes(mimeType)) {
+      setErrorMsg('Formato não suportado. Selecione uma imagem JPEG, PNG ou WebP.');
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      setErrorMsg('A imagem excede o limite de 6 MB.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        setUploadingInviteImg(true);
+        setErrorMsg('');
+        const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        const res = await uploadAdminOutreachInviteImageApi({
+          title: baseName || 'Nova Imagem ISAAC',
+          subtitle: 'Imagem adicionada no seletor de convites',
+          fileName: file.name,
+          mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+          base64Data: String(reader.result || ''),
+        });
+        if (Array.isArray(res?.images) && res.images.length > 0) {
+          setInviteImages(res.images);
+        }
+        if (res?.image?.url) {
+          await handleSelectOfficialInviteImage(res.image.url, true);
+        } else {
+          showToast('Nova imagem inserida no seletor de convites!');
+        }
+      } catch (err) {
+        setErrorMsg(err.message || 'Erro ao inserir nova imagem no seletor.');
+      } finally {
+        setUploadingInviteImg(false);
+      }
+    };
+    reader.onerror = () => {
+      setErrorMsg('Falha ao ler o arquivo de imagem selecionado.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDeleteInviteImage = async (opt, e) => {
+    if (e) e.stopPropagation();
+    if (!opt?.id || deletingInviteImgId) return;
+    if (inviteImages.length <= 1) {
+      setErrorMsg('Mantenha pelo menos 1 imagem cadastrada no seletor.');
+      return;
+    }
+    if (!window.confirm(`Deseja excluir a imagem "${opt.shortTitle}" do seletor de convites?`)) {
+      return;
+    }
+
+    try {
+      setDeletingInviteImgId(opt.id);
+      setErrorMsg('');
+      const res = await deleteAdminOutreachInviteImageApi(opt.id);
+      const nextImages = Array.isArray(res?.images)
+        ? res.images
+        : inviteImages.filter((item) => item.id !== opt.id);
+      setInviteImages(nextImages);
+      if (res?.activeImageUrl) {
+        setUnregisteredImageUrl(res.activeImageUrl);
+        setSavedBaseline((prev) => ({
+          ...prev,
+          unregisteredImageUrl: res.activeImageUrl,
+        }));
+      }
+      showToast(`Imagem "${opt.shortTitle}" removida do seletor.`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Erro ao excluir imagem do seletor.');
+    } finally {
+      setDeletingInviteImgId(null);
+    }
+  };
+
+  const handleChangeTemplatesViewMode = (mode) => {
+    setTemplatesViewMode(mode);
+    try {
+      localStorage.setItem('isaac_admin_templates_view_mode', mode);
+    } catch {}
+  };
+
+  const toggleTplSection = (key) => {
+    setOpenTplSections((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem('isaac_admin_outreach_tpl_sections', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const allTplSectionsOpen =
+    openTplSections.custom &&
+    openTplSections.ebookPreset &&
+    openTplSections.visualizer &&
+    openTplSections.defaults;
+
+  const toggleAllTplSections = () => {
+    const targetOpen = !allTplSectionsOpen;
+    const next = {
+      custom: targetOpen,
+      ebookPreset: targetOpen,
+      visualizer: targetOpen,
+      defaults: targetOpen,
+    };
+    setOpenTplSections(next);
+    try {
+      localStorage.setItem('isaac_admin_outreach_tpl_sections', JSON.stringify(next));
+    } catch {}
+  };
+
+  const toggleContactBanner = (key) => {
+    setOpenContactBanners((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem('isaac_admin_outreach_contact_banners', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   };
 
   const handleOpenPhoneVisualizerForContact = (contact = null) => {
@@ -1815,14 +1987,20 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
     });
 
     const previewImgSrc = resolveInviteImagePreviewSrc(
-      activeCustomSim?.imageUrl || unregisteredImageUrl
+      activeCustomSim?.imageUrl || unregisteredImageUrl,
+      inviteImages
     );
     const nowTimeStr = formatBrazilTime(new Date(), { hour: '2-digit', minute: '2-digit' }) || '14:32';
     const lines = finalPreviewMessage.split('\n');
+    const isVisualizerExpanded = inModal || openTplSections.visualizer;
 
     return (
       <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-stone-100 via-white to-emerald-50/40 dark:from-slate-900 dark:via-slate-900/95 dark:to-emerald-950/20 border border-emerald-300/70 dark:border-emerald-800/60 shadow-sm space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-stone-200/80 dark:border-slate-800 pb-3.5">
+        <div
+          className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+            isVisualizerExpanded ? 'border-b border-stone-200/80 dark:border-slate-800 pb-3.5' : ''
+          }`}
+        >
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-wider">
@@ -1834,66 +2012,114 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
               </h4>
             </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-              Escolha abaixo qual das <strong>4 imagens de convite</strong> enviar junto com o texto e veja em tempo real o balão do WhatsApp formatado exatamente como chega no aparelho do usuário.
+              Escolha ou gerencie abaixo as <strong>{inviteImages.length} imagens de convite</strong> e veja em tempo real o balão do WhatsApp formatado exatamente como chega no aparelho do usuário.
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setVisualizerDarkTheme((prev) => !prev)}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-xs font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1.5 cursor-pointer hover:border-emerald-500 transition"
-            >
-              {visualizerDarkTheme ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Ver WhatsApp Claro</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Ver WhatsApp Escuro</span>
-                </>
-              )}
-            </button>
+            {isVisualizerExpanded && (
+              <button
+                type="button"
+                onClick={() => setVisualizerDarkTheme((prev) => !prev)}
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-xs font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1.5 cursor-pointer hover:border-emerald-500 transition"
+              >
+                {visualizerDarkTheme ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Ver WhatsApp Claro</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>Ver WhatsApp Escuro</span>
+                  </>
+                )}
+              </button>
+            )}
+            {!inModal && (
+              <button
+                type="button"
+                onClick={() => toggleTplSection('visualizer')}
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-xs font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer hover:border-emerald-500 transition"
+              >
+                {isVisualizerExpanded ? (
+                  <>
+                    <ChevronUp className="w-4 h-4" />
+                    <span>Recolher</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-4 h-4" />
+                    <span>Expandir</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
+        {isVisualizerExpanded && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* COLUNA ESQUERDA: ESCOLHA DAS 3 IMAGENS DE CONVITE + CONTROLES DE SIMULAÇÃO */}
+          {/* COLUNA ESQUERDA: ESCOLHA DAS IMAGENS DE CONVITE + CONTROLES DE SIMULAÇÃO */}
           <div className="xl:col-span-7 space-y-4">
-            {/* SELETOR VISUAL DAS 3 IMAGENS OFICIAIS DE CONVITE */}
+            {/* SELETOR VISUAL DAS IMAGENS DE CONVITE */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-stone-800 dark:text-stone-100 flex items-center gap-1.5">
                   <ImageIcon className="w-4 h-4 text-amber-600" />
-                  <span>1. Selecione qual imagem enviar junto com a mensagem de convite:</span>
+                  <span>1. Selecione qual imagem enviar junto com a mensagem de convite ({inviteImages.length}):</span>
                 </span>
-                {inModal && hasUnsavedTemplateChanges && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={savingTemplates}
-                    onClick={handleSaveTemplates}
-                    className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    disabled={uploadingInviteImg}
+                    onClick={() => inviteImageInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                    title="Inserir uma nova imagem (JPEG, PNG ou WebP até 6 MB)"
                   >
-                    {savingTemplates ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                    <span>Salvar Escolha</span>
+                    {uploadingInviteImg ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>{uploadingInviteImg ? 'Enviando...' : '+ Inserir Imagem'}</span>
                   </button>
-                )}
+                  {inModal && hasUnsavedTemplateChanges && (
+                    <button
+                      type="button"
+                      disabled={savingTemplates}
+                      onClick={handleSaveTemplates}
+                      className="px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {savingTemplates ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                      <span>Salvar Escolha</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {OFFICIAL_INVITE_IMAGE_OPTIONS.map((opt) => {
+                {inviteImages.map((opt) => {
                   const cleanCurrent = String(unregisteredImageUrl || '').split('#')[0].trim();
                   const isSelectedImg =
-                    cleanCurrent === opt.url || cleanCurrent.endsWith(opt.previewSrc);
+                    cleanCurrent === opt.url ||
+                    (opt.previewSrc && cleanCurrent.endsWith(opt.previewSrc));
+                  const canDelete = inviteImages.length > 1;
+                  const isDeletingThis = deletingInviteImgId === opt.id;
 
                   return (
-                    <button
+                    <div
                       key={opt.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleSelectOfficialInviteImage(opt.url, inModal)}
-                      className={`group text-left rounded-2xl border-2 overflow-hidden transition flex flex-col cursor-pointer ${
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectOfficialInviteImage(opt.url, inModal);
+                        }
+                      }}
+                      className={`group text-left rounded-2xl border-2 overflow-hidden transition flex flex-col cursor-pointer relative ${
                         isSelectedImg
                           ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/35 shadow-md ring-2 ring-emerald-500/25'
                           : 'border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-amber-400'
@@ -1901,25 +2127,40 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                     >
                       <div className="relative aspect-square w-full bg-stone-900 overflow-hidden">
                         <img
-                          src={opt.previewSrc}
+                          src={opt.previewSrc || opt.url}
                           alt={opt.shortTitle}
                           className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                         />
                         {isSelectedImg && (
-                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow flex items-center gap-1">
+                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow flex items-center gap-1">
                             <Check className="w-3 h-3" /> Selecionada
                           </span>
                         )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            disabled={isDeletingThis}
+                            onClick={(e) => handleDeleteInviteImage(opt, e)}
+                            title={`Excluir "${opt.shortTitle}"`}
+                            className="absolute top-2 right-2 w-7 h-7 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow transition cursor-pointer disabled:opacity-50"
+                          >
+                            {isDeletingThis ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                       <div className="p-2.5 space-y-0.5">
-                        <div className="text-[11px] font-bold text-stone-900 dark:text-white leading-tight">
+                        <div className="text-[11px] font-bold text-stone-900 dark:text-white leading-tight line-clamp-1">
                           {opt.shortTitle}
                         </div>
                         <div className="text-[10px] text-stone-500 dark:text-stone-400 line-clamp-2 leading-snug">
                           {opt.subtitle}
                         </div>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -2223,14 +2464,226 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             </div>
           </div>
         </div>
+        )}
       </div>
     );
   };
 
   // Seção reutilizável dos 4 Modelos Editáveis (2 PT-BR + 2 Inglês Britânico)
-  const renderTemplatesEditorSection = () => (
+  const renderTemplatesEditorSection = () => {
+    const defaultTemplateConfigs = [
+      {
+        key: 'unregistered',
+        flowKey: 'pt_unregistered',
+        duplicateKey: 'pt_unregistered',
+        restoreKey: 'unregistered',
+        restoreLabel: 'Padrão BR',
+        lang: 'pt',
+        shortLang: '🇧🇷 PT-BR',
+        audience: 'Não Cadastrados (Imagem + Convite)',
+        title: '🇧🇷 1. Brasil (+55) — Não Cadastrados (Imagem + Convite)',
+        value: unregisteredTemplate,
+        onChange: setUnregisteredTemplate,
+        textareaRef: unregisteredTextareaRef,
+        variables: [
+          { tag: '{saudacao}', title: 'Bom dia / Boa tarde / Boa noite automático' },
+          { tag: '{nome}', title: 'Primeiro nome próprio válido do contato' },
+        ],
+        footerHint: 'Usa apenas o 1º nome em {nome}.',
+        sampleName: 'Thiago Prata',
+        sampleContext: '',
+        isIntl: false,
+        showNoNameSample: true,
+        accentSaveCls: 'bg-amber-600 hover:bg-amber-700',
+        cardBorderCls: 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50',
+        titleCls: 'text-amber-900 dark:text-amber-300',
+        chipCls: 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-500/30',
+        previewCls: 'bg-emerald-950/90 text-emerald-50 border-emerald-700/50',
+        icon: ImageIcon,
+      },
+      {
+        key: 'registered',
+        flowKey: 'pt_registered',
+        duplicateKey: 'pt_registered',
+        restoreKey: 'registered',
+        restoreLabel: 'Padrão BR',
+        lang: 'pt',
+        shortLang: '🇧🇷 PT-BR',
+        audience: 'Já Cadastrados (Planos Grátis & Pago)',
+        title: '🇧🇷 2. Brasil (+55) — Já Cadastrados (Planos Grátis & Pago)',
+        value: registeredTemplate,
+        onChange: setRegisteredTemplate,
+        textareaRef: registeredTextareaRef,
+        variables: [
+          { tag: '{saudacao}', title: 'Bom dia / Boa tarde / Boa noite automático' },
+          { tag: '{nome}', title: 'Primeiro nome próprio válido do membro' },
+          { tag: '{contexto}', title: 'Última sessão ou objetivo principal do usuário no App' },
+        ],
+        footerHint: 'Integra {nome} (1º nome) + {contexto}.',
+        sampleName: 'Edson Manoel',
+        sampleContext: 'Suas conversas seguem guardadas com todo sigilo esperando por você.',
+        isIntl: false,
+        showNoNameSample: false,
+        accentSaveCls: 'bg-emerald-600 hover:bg-emerald-700',
+        cardBorderCls: 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/50',
+        titleCls: 'text-emerald-900 dark:text-emerald-300',
+        chipCls: 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-900 dark:text-emerald-200 border-emerald-500/30',
+        previewCls: 'bg-emerald-950/90 text-emerald-50 border-emerald-700/50',
+        icon: UserCheck,
+      },
+      {
+        key: 'intl_unregistered',
+        flowKey: 'en_unregistered',
+        duplicateKey: 'en_unregistered',
+        restoreKey: 'intl_unregistered',
+        restoreLabel: 'Default EN-GB',
+        lang: 'en',
+        shortLang: '🇬🇧 EN-GB',
+        audience: 'Unregistered (Image + Invite)',
+        title: '🇬🇧 3. Internacional (EN-GB) — Unregistered (Image + Invite)',
+        value: intlUnregisteredTemplate,
+        onChange: setIntlUnregisteredTemplate,
+        textareaRef: intlUnregisteredTextareaRef,
+        variables: [
+          { tag: '{saudacao}', title: 'Good morning / Good afternoon / Good evening (fuso horário do país)' },
+          { tag: '{nome}', title: 'First name only (if valid proper name)' },
+        ],
+        footerHint: 'Disparado automaticamente p/ números +61, +44, +351, +1, etc.',
+        sampleName: 'Oliver Smith',
+        sampleContext: '',
+        isIntl: true,
+        showNoNameSample: true,
+        accentSaveCls: 'bg-sky-600 hover:bg-sky-700',
+        cardBorderCls: 'bg-sky-50/60 dark:bg-sky-950/20 border-sky-200 dark:border-sky-800/50',
+        titleCls: 'text-sky-900 dark:text-sky-300',
+        chipCls: 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-900 dark:text-sky-200 border-sky-500/30',
+        previewCls: 'bg-slate-900 text-sky-50 border-sky-700/50',
+        icon: Globe,
+      },
+      {
+        key: 'intl_registered',
+        flowKey: 'en_registered',
+        duplicateKey: 'en_registered',
+        restoreKey: 'intl_registered',
+        restoreLabel: 'Default EN-GB',
+        lang: 'en',
+        shortLang: '🇬🇧 EN-GB',
+        audience: 'Registered Members (Plans)',
+        title: '🇬🇧 4. Internacional (EN-GB) — Registered Members (Plans)',
+        value: intlRegisteredTemplate,
+        onChange: setIntlRegisteredTemplate,
+        textareaRef: intlRegisteredTextareaRef,
+        variables: [
+          { tag: '{saudacao}', title: 'Good morning / Good afternoon / Good evening (fuso horário do país)' },
+          { tag: '{nome}', title: 'First name only (if valid proper name)' },
+          { tag: '{contexto}', title: 'Context note in British English from recent session' },
+        ],
+        footerHint: 'Inglês Britânico (personalised, judgement, free of charge).',
+        sampleName: 'Charlotte Taylor',
+        sampleContext: 'Your conversations remain safely stored in complete confidence whenever you wish to continue.',
+        isIntl: true,
+        showNoNameSample: false,
+        accentSaveCls: 'bg-indigo-600 hover:bg-indigo-700',
+        cardBorderCls: 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-800/50',
+        titleCls: 'text-indigo-900 dark:text-indigo-300',
+        chipCls: 'bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-900 dark:text-indigo-200 border-indigo-500/30',
+        previewCls: 'bg-slate-900 text-indigo-50 border-indigo-700/50',
+        icon: Globe,
+      },
+    ];
+
+    const visibleDefaultConfigs = defaultTemplateConfigs.filter(
+      (cfg) => templateLangFilter === 'all' || cfg.lang === templateLangFilter
+    );
+
+    const renderDefaultTemplateEditorBody = (cfg) => (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-semibold text-stone-500 dark:text-stone-400">
+              Inserir variável:
+            </span>
+            {cfg.variables.map((v) => (
+              <button
+                key={v.tag}
+                type="button"
+                title={v.title}
+                onClick={() => handleInsertVariable(cfg.key, v.tag)}
+                className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono font-semibold cursor-pointer ${cfg.chipCls}`}
+              >
+                + {v.tag}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleDuplicateDefaultAsCustom(cfg.duplicateKey)}
+              className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <Copy className="w-3 h-3" /> Duplicar como Nova
+            </button>
+            <button
+              type="button"
+              disabled={savingTemplates}
+              onClick={() => handleRestoreDefaultTemplate(cfg.restoreKey)}
+              className="text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" /> {cfg.restoreLabel}
+            </button>
+          </div>
+        </div>
+
+        <textarea
+          ref={cfg.textareaRef}
+          rows={9}
+          value={cfg.value}
+          onChange={(e) => cfg.onChange(e.target.value)}
+          className="w-full p-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:border-amber-500 outline-none text-xs leading-relaxed text-stone-800 dark:text-stone-200"
+        />
+
+        {showLivePreview && (
+          <div className={`p-3 rounded-xl text-[11px] whitespace-pre-wrap border space-y-2 ${cfg.previewCls}`}>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider font-bold mb-0.5 opacity-80">
+                Prévia ({cfg.sampleName}):
+              </div>
+              {renderLivePreviewText(cfg.value, {
+                sampleName: cfg.sampleName,
+                sampleContext: cfg.sampleContext,
+                isIntl: cfg.isIntl,
+              })}
+            </div>
+            {cfg.showNoNameSample && (
+              <div className="pt-2 border-t border-white/15 opacity-90">
+                <span className="text-[10px] uppercase font-bold text-amber-300">Se sem nome válido: </span>
+                {renderLivePreviewText(cfg.value, { sampleName: '', isIntl: cfg.isIntl }).split('\n')[0]}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-stone-500 dark:text-stone-400">
+            {cfg.footerHint}
+          </span>
+          <button
+            type="button"
+            disabled={savingTemplates}
+            onClick={handleSaveTemplates}
+            className={`px-3 py-1.5 rounded-xl text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer ${cfg.accentSaveCls}`}
+          >
+            {savingTemplates ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+            <span>Salvar Modelo</span>
+          </button>
+        </div>
+      </div>
+    );
+
+    return (
     <div className="space-y-5">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-sm font-serif font-bold text-stone-900 dark:text-white flex items-center gap-1.5">
@@ -2248,17 +2701,57 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             )}
           </div>
           <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-            Todos os contatos são tratados apenas pelo <strong>Primeiro Nome</strong> (<code className="font-mono">{'{nome}'}</code>). Se um contato não tiver nome próprio válido, a saudação fica limpa automaticamente (ex.: <em>&ldquo;Bom dia!&rdquo;</em> ou <em>&ldquo;Good morning!&rdquo;</em>). Números fora do Brasil (<code className="font-mono">!= +55</code>) recebem automaticamente o modelo em <strong>Inglês Britânico</strong>.
+            Todos os contatos são tratados apenas pelo <strong>Primeiro Nome</strong> (<code className="font-mono">{'{nome}'}</code>). Números fora do Brasil (<code className="font-mono">!= +55</code>) recebem automaticamente o modelo em <strong>Inglês Britânico</strong>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* ALTERNAR TABELA / CARDS (PADRÃO: TABELA) */}
+          <div className="inline-flex items-center p-1 rounded-xl bg-stone-100 dark:bg-slate-900 border border-stone-200 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => handleChangeTemplatesViewMode('table')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                templatesViewMode === 'table'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+              }`}
+              title="Visualizar modelos em Tabela"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>Tabela</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleChangeTemplatesViewMode('cards')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                templatesViewMode === 'cards'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+              }`}
+              title="Visualizar modelos em Cards"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Cards</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleAllTplSections}
+            className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:border-amber-500 transition flex items-center gap-1.5 cursor-pointer"
+            title={allTplSectionsOpen ? 'Recolher todas as seções' : 'Expandir todas as seções'}
+          >
+            <ChevronsUpDown className="w-3.5 h-3.5 text-amber-500" />
+            <span>{allTplSectionsOpen ? 'Recolher tudo' : 'Expandir tudo'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowLivePreview((prev) => !prev)}
             className={`px-3 py-2 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
               showLivePreview
-                ? 'bg-teal-600 text-white border-teal-600'
+                ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50'
             }`}
           >
@@ -2282,7 +2775,7 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             disabled={savingTemplates}
             onClick={handleSaveTemplates}
             className={`px-4 py-2 rounded-xl text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer ${
-              templatesSavedFlash ? 'bg-teal-600 hover:bg-teal-700' : 'bg-amber-600 hover:bg-amber-700'
+              templatesSavedFlash ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'
             }`}
           >
             {savingTemplates ? (
@@ -2303,10 +2796,21 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
         </div>
       </div>
 
-      {/* MENSAGENS PERSONALIZADAS CRIADAS PELO ADMIN */}
+      {/* SEÇÃO 1 (RECOLHÍVEL): MENSAGENS PERSONALIZADAS CRIADAS PELO ADMIN */}
       <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/70 dark:from-emerald-950/25 dark:via-slate-900 dark:to-teal-950/20 border border-emerald-200 dark:border-emerald-800/60 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div>
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => toggleTplSection('custom')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleTplSection('custom');
+              }
+            }}
+            className="flex-1 cursor-pointer select-none"
+          >
             <h5 className="text-xs sm:text-sm font-serif font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-emerald-600" />
               <span>Mensagens Personalizadas Criadas por Você ({customTemplates.length})</span>
@@ -2315,561 +2819,515 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
               Crie quantas mensagens extras quiser (com ou sem imagem), visualize no simulador de celular e dispare para 1 contato ou em massa.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setCustomTemplateModal({ mode: 'create', template: null })}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Criar Nova Mensagem</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCustomTemplateModal({ mode: 'create', template: null })}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Criar Nova Mensagem</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleTplSection('custom')}
+              className="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-emerald-200 dark:border-slate-700 text-xs font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
+            >
+              {openTplSections.custom ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              <span className="hidden sm:inline">{openTplSections.custom ? 'Recolher' : 'Expandir'}</span>
+            </button>
+          </div>
         </div>
 
-        {customTemplates.length === 0 ? (
-          <div className="p-4 rounded-2xl bg-white/80 dark:bg-slate-900/60 border border-dashed border-emerald-300 dark:border-emerald-800 text-center text-xs text-stone-500 dark:text-stone-400">
-            Nenhuma mensagem personalizada criada ainda. Clique em <strong>&ldquo;Criar Nova Mensagem&rdquo;</strong> acima ou em <strong>&ldquo;Duplicar como Nova&rdquo;</strong> em qualquer um dos 4 modelos padrões abaixo.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {customTemplates.map((tpl) => {
-              const isSelectedQuick = activeCustomTemplateId === tpl.id;
-              return (
-                <div
-                  key={tpl.id}
-                  className={`p-4 rounded-2xl border transition flex flex-col justify-between gap-3 ${
-                    isSelectedQuick
-                      ? 'bg-white dark:bg-slate-900 border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm'
-                      : 'bg-white/90 dark:bg-slate-900/80 border-stone-200 dark:border-slate-700'
-                  }`}
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-stone-900 dark:text-white">
-                        {tpl.title}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          tpl.sendWithImage
-                            ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                            : 'bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                        }`}
+        {openTplSections.custom && (
+          customTemplates.length === 0 ? (
+            <div className="p-4 rounded-2xl bg-white/80 dark:bg-slate-900/60 border border-dashed border-emerald-300 dark:border-emerald-800 text-center text-xs text-stone-500 dark:text-stone-400">
+              Nenhuma mensagem personalizada criada ainda. Clique em <strong>&ldquo;Criar Nova Mensagem&rdquo;</strong> acima ou em <strong>&ldquo;Duplicar como Nova&rdquo;</strong> em qualquer um dos 4 modelos padrões abaixo.
+            </div>
+          ) : templatesViewMode === 'table' ? (
+            <div className="overflow-x-auto rounded-2xl border border-emerald-200/80 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-stone-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-stone-50/90 dark:bg-slate-950/60">
+                    <th className="py-2.5 px-3 font-bold">Título</th>
+                    <th className="py-2.5 px-3 font-bold whitespace-nowrap">Tipo</th>
+                    <th className="py-2.5 px-3 font-bold">Prévia do Texto</th>
+                    <th className="py-2.5 px-3 font-bold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 dark:divide-slate-800/80 text-xs">
+                  {customTemplates.map((tpl) => {
+                    const isSelectedQuick = activeCustomTemplateId === tpl.id;
+                    return (
+                      <tr
+                        key={tpl.id}
+                        className={
+                          isSelectedQuick
+                            ? 'bg-emerald-50/60 dark:bg-emerald-950/25'
+                            : 'hover:bg-stone-50/80 dark:hover:bg-slate-800/50'
+                        }
                       >
-                        {tpl.sendWithImage ? 'Com Imagem + Texto' : 'Só Texto'}
-                      </span>
+                        <td className="py-2.5 px-3 font-bold text-stone-900 dark:text-white whitespace-nowrap">
+                          {tpl.title}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              tpl.sendWithImage
+                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                            }`}
+                          >
+                            {tpl.sendWithImage ? 'Imagem + Texto' : 'Só Texto'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 max-w-md">
+                          <p className="text-[11px] text-stone-600 dark:text-stone-400 line-clamp-2 whitespace-pre-wrap">
+                            {tpl.bodyPt}
+                          </p>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisualizerFlowKey(`custom:${tpl.id}`);
+                                setShowPhoneVisualizerModal(true);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Smartphone className="w-3 h-3 text-emerald-600" />
+                              <span>Celular</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveCustomTemplateId(tpl.id);
+                                setSubTab('contacts');
+                                showToast(`Botão rápido "${tpl.title}" ativado na Lista de Contatos!`);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Usar nos Contatos
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApplyCustomTemplateToCampaign(tpl, true)}
+                              className="px-2 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                            >
+                              Campanha
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingTemplates}
+                              onClick={() => handlePromoteCustomTemplateAsDefault(tpl)}
+                              className="px-2 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Definir Padrão
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCustomTemplateModal({ mode: 'edit', template: tpl })}
+                              className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Editar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCustomTemplateModal({
+                                  mode: 'create',
+                                  template: { ...tpl, id: undefined, title: `${tpl.title} (Cópia)` },
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1 cursor-pointer"
+                              title="Duplicar"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingCustomTplId === tpl.id}
+                              onClick={() => handleDeleteCustomTemplate(tpl)}
+                              className="px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              title="Excluir"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {customTemplates.map((tpl) => {
+                const isSelectedQuick = activeCustomTemplateId === tpl.id;
+                return (
+                  <div
+                    key={tpl.id}
+                    className={`p-4 rounded-2xl border transition flex flex-col justify-between gap-3 ${
+                      isSelectedQuick
+                        ? 'bg-white dark:bg-slate-900 border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm'
+                        : 'bg-white/90 dark:bg-slate-900/80 border-stone-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-stone-900 dark:text-white">
+                          {tpl.title}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            tpl.sendWithImage
+                              ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                              : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                          }`}
+                        >
+                          {tpl.sendWithImage ? 'Com Imagem + Texto' : 'Só Texto'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-stone-600 dark:text-stone-400 line-clamp-3 whitespace-pre-wrap">
+                        {tpl.bodyPt}
+                      </p>
                     </div>
-                    <p className="text-[11px] text-stone-600 dark:text-stone-400 line-clamp-3 whitespace-pre-wrap">
-                      {tpl.bodyPt}
-                    </p>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100 dark:border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVisualizerFlowKey(`custom:${tpl.id}`);
-                        setShowPhoneVisualizerModal(true);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Smartphone className="w-3 h-3 text-emerald-600" />
-                      <span>Celular</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveCustomTemplateId(tpl.id);
-                        setSubTab('contacts');
-                        showToast(`Botão rápido "${tpl.title}" ativado na Lista de Contatos!`);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      Usar nos Contatos
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleApplyCustomTemplateToCampaign(tpl, true)}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
-                    >
-                      Campanha
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingTemplates}
-                      onClick={() => handlePromoteCustomTemplateAsDefault(tpl)}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                      title="Promover esta mensagem para ser a MSG Padrão do botão Convite c/ Imagem"
-                    >
-                      Definir como MSG Padrão
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCustomTemplateModal({ mode: 'edit', template: tpl })}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      <span>Editar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCustomTemplateModal({
-                          mode: 'create',
-                          template: { ...tpl, id: undefined, title: `${tpl.title} (Cópia)` },
-                        })
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1 cursor-pointer"
-                      title="Duplicar esta mensagem"
-                    >
-                      <Copy className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deletingCustomTplId === tpl.id}
-                      onClick={() => handleDeleteCustomTemplate(tpl)}
-                      className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      title="Excluir mensagem personalizada"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisualizerFlowKey(`custom:${tpl.id}`);
+                          setShowPhoneVisualizerModal(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Smartphone className="w-3 h-3 text-emerald-600" />
+                        <span>Celular</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCustomTemplateId(tpl.id);
+                          setSubTab('contacts');
+                          showToast(`Botão rápido "${tpl.title}" ativado na Lista de Contatos!`);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Usar nos Contatos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyCustomTemplateToCampaign(tpl, true)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Campanha
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingTemplates}
+                        onClick={() => handlePromoteCustomTemplateAsDefault(tpl)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        title="Promover esta mensagem para ser a MSG Padrão do botão Convite c/ Imagem"
+                      >
+                        Definir como MSG Padrão
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCustomTemplateModal({ mode: 'edit', template: tpl })}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Editar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomTemplateModal({
+                            mode: 'create',
+                            template: { ...tpl, id: undefined, title: `${tpl.title} (Cópia)` },
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1 cursor-pointer"
+                        title="Duplicar esta mensagem"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingCustomTplId === tpl.id}
+                        onClick={() => handleDeleteCustomTemplate(tpl)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title="Excluir mensagem personalizada"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )
         )}
       </div>
 
-      {/* SELETOR RÁPIDO DE CAMPANHA DE EBOOK DEDICADO (THIAGO PRATA) */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-teal-50/60 to-stone-50 dark:from-slate-900 dark:via-teal-950/30 dark:to-slate-900 border border-amber-300/80 dark:border-amber-700/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="space-y-0.5">
+      {/* SEÇÃO 2 (RECOLHÍVEL): SELETOR RÁPIDO DE CAMPANHA DE EBOOK DEDICADO (THIAGO PRATA) */}
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-teal-50/60 to-stone-50 dark:from-slate-900 dark:via-teal-950/30 dark:to-slate-900 border border-amber-300/80 dark:border-amber-700/50 space-y-3">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => toggleTplSection('ebookPreset')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              toggleTplSection('ebookPreset');
+            }
+          }}
+          className="flex items-center justify-between gap-2 cursor-pointer select-none"
+        >
           <div className="text-xs font-bold text-stone-900 dark:text-white flex items-center gap-1.5">
             <BookOpen className="w-4 h-4 text-amber-600" />
             <span>Divulgar Página Dedicada de eBook — Autor: Thiago Prata (Plataforma ISAAC®)</span>
           </div>
-          <p className="text-[11px] text-stone-600 dark:text-stone-300">
-            Selecione abaixo qualquer eBook avulso (<strong>R$ 19,90</strong>) ou a Coleção Completa 30% OFF (<strong>R$ 111,44</strong>) para carregar automaticamente a <strong>capa de venda oficial</strong> e o <strong>link direto da página dedicada</strong> nos 4 modelos (PT-BR e EN-GB), enviando para contatos da Evolution e/ou usuários do App.
-          </p>
+          <span className="px-2.5 py-1 rounded-xl bg-white/90 dark:bg-slate-800 border border-amber-300/70 dark:border-slate-700 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 shrink-0">
+            {openTplSections.ebookPreset ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span>{openTplSections.ebookPreset ? 'Recolher' : 'Expandir'}</span>
+          </span>
         </div>
 
-        <select
-          value={selectedEbookPresetSlug}
-          onChange={(e) => handleApplyEbookCampaignPreset(e.target.value)}
-          className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-600 text-xs font-semibold text-stone-900 dark:text-white lg:w-96 shrink-0 cursor-pointer"
-        >
-          <option value="">📚 Escolher eBook ou Pacote p/ Carregar Link &amp; Capa...</option>
-          <option value="loja-geral">
-            🌐 Página Principal dos eBooks (/loja/ebooks • Avulsos R$ 19,90 + Pacote 30% OFF)
-          </option>
-          <option value="colecao-completa">
-            🔥 Coleção Completa (PDF Único c/ 8 eBooks • 30% OFF = R$ 111,44)
-          </option>
-          {(ebookStoreCatalog.ebooks || []).map((eb) => (
-            <option key={eb.slug} value={eb.slug}>
-              📘 Vol. {String(eb.volumeNumber).padStart(2, '0')} — {eb.title} (R$ 19,90)
-            </option>
-          ))}
-        </select>
+        {openTplSections.ebookPreset && (
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <p className="text-[11px] text-stone-600 dark:text-stone-300">
+              Selecione abaixo qualquer eBook avulso (<strong>R$ 19,90</strong>) ou a Coleção Completa 30% OFF (<strong>R$ 111,44</strong>) para carregar automaticamente a <strong>capa de venda oficial</strong> e o <strong>link direto da página dedicada</strong> nos 4 modelos (PT-BR e EN-GB), enviando para contatos da Evolution e/ou usuários do App.
+            </p>
+
+            <select
+              value={selectedEbookPresetSlug}
+              onChange={(e) => handleApplyEbookCampaignPreset(e.target.value)}
+              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-600 text-xs font-semibold text-stone-900 dark:text-white lg:w-96 shrink-0 cursor-pointer"
+            >
+              <option value="">📚 Escolher eBook ou Pacote p/ Carregar Link &amp; Capa...</option>
+              <option value="loja-geral">
+                🌐 Página Principal dos eBooks (/loja/ebooks • Avulsos R$ 19,90 + Pacote 30% OFF)
+              </option>
+              <option value="colecao-completa">
+                🔥 Coleção Completa (PDF Único c/ 8 eBooks • 30% OFF = R$ 111,44)
+              </option>
+              {(ebookStoreCatalog.ebooks || []).map((eb) => (
+                <option key={eb.slug} value={eb.slug}>
+                  📘 Vol. {String(eb.volumeNumber).padStart(2, '0')} — {eb.title} (R$ 19,90)
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
-      {/* VISUALIZADOR REALISTA DE CELULAR WHATSAPP + SELETOR DAS 3 IMAGENS DE CONVITE */}
+      {/* SEÇÃO 3 (RECOLHÍVEL): VISUALIZADOR REALISTA DE CELULAR WHATSAPP + SELETOR DE IMAGENS */}
       {renderSmartphoneWhatsAppVisualizer({ inModal: false })}
 
-      {/* SELETOR DE IDIOMA DOS TEMPLATES + IMAGEM COMPARTILHADA DO CONVITE */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-2xl bg-stone-100/80 dark:bg-slate-900/70 border border-stone-200 dark:border-slate-800">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'all', label: 'Todos os 4 Modelos (PT-BR + EN-GB)' },
-            { id: 'pt', label: '🇧🇷 Português — Brasil (+55)' },
-            { id: 'en', label: '🇬🇧 Inglês Britânico — Internacionais (+61, +44, +351, +1...)' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setTemplateLangFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                templateLangFilter === tab.id
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200/70'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2.5 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-slate-700 md:w-96">
-          <img
-            src={resolveInviteImagePreviewSrc(unregisteredImageUrl)}
-            alt="Capa ISAAC"
-            className="w-10 h-10 object-cover rounded-md border border-stone-200 shrink-0"
-            onError={(e) => {
-              e.currentTarget.src = '/og-isaac-cover.jpg';
-            }}
-          />
-          <div className="flex-1 min-w-0">
-            <span className="block text-[9px] uppercase font-bold text-stone-400">
-              URL da Imagem Selecionada (BR &amp; Intl)
+      {/* SEÇÃO 4 (RECOLHÍVEL): OS 4 MODELOS PADRÕES DE MENSAGEM (PT-BR & EN-GB) */}
+      <div className="p-4 sm:p-5 rounded-3xl bg-white/80 dark:bg-slate-900/70 border border-stone-200 dark:border-slate-800 space-y-4">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => toggleTplSection('defaults')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              toggleTplSection('defaults');
+            }
+          }}
+          className="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <FileEdit className="w-4 h-4 text-amber-600" />
+            <h5 className="text-xs sm:text-sm font-serif font-bold text-stone-900 dark:text-white">
+              4 Modelos Padrões de Mensagem (PT-BR &amp; Inglês Britânico EN-GB)
+            </h5>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-200 dark:bg-slate-800 text-stone-700 dark:text-stone-300">
+              Visão: {templatesViewMode === 'table' ? 'Tabela' : 'Cards'}
             </span>
-            <input
-              type="url"
-              value={unregisteredImageUrl}
-              onChange={(e) => setUnregisteredImageUrl(e.target.value)}
-              className="w-full text-[11px] bg-transparent outline-none text-stone-700 dark:text-stone-200 truncate"
-              placeholder="URL da imagem do ISAAC"
-            />
           </div>
+          <span className="px-2.5 py-1 rounded-xl bg-stone-100 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 shrink-0">
+            {openTplSections.defaults ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span>{openTplSections.defaults ? 'Recolher' : 'Expandir'}</span>
+          </span>
         </div>
+
+        {openTplSections.defaults && (
+          <div className="space-y-4">
+            {/* SELETOR DE IDIOMA DOS TEMPLATES + IMAGEM COMPARTILHADA DO CONVITE */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-2xl bg-stone-100/80 dark:bg-slate-900/70 border border-stone-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all', label: 'Todos os 4 Modelos (PT-BR + EN-GB)' },
+                  { id: 'pt', label: '🇧🇷 Português — Brasil (+55)' },
+                  { id: 'en', label: '🇬🇧 Inglês Britânico — Internacionais (+61, +44, +351, +1...)' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTemplateLangFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                      templateLangFilter === tab.id
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-white dark:bg-slate-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200/70'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2.5 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-slate-700 md:w-96">
+                <img
+                  src={resolveInviteImagePreviewSrc(unregisteredImageUrl, inviteImages)}
+                  alt="Capa ISAAC"
+                  className="w-10 h-10 object-cover rounded-md border border-stone-200 shrink-0"
+                  onError={(e) => {
+                    e.currentTarget.src = '/og-isaac-cover.jpg';
+                  }}
+                />
+                <div className="flex-1 min-w-0">
+                  <span className="block text-[9px] uppercase font-bold text-stone-400">
+                    URL da Imagem Selecionada (BR &amp; Intl)
+                  </span>
+                  <input
+                    type="url"
+                    value={unregisteredImageUrl}
+                    onChange={(e) => setUnregisteredImageUrl(e.target.value)}
+                    className="w-full text-[11px] bg-transparent outline-none text-stone-700 dark:text-stone-200 truncate"
+                    placeholder="URL da imagem do ISAAC"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {templatesViewMode === 'table' ? (
+              <div className="overflow-x-auto rounded-2xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-stone-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-stone-50 dark:bg-slate-950/60">
+                      <th className="py-2.5 px-3 font-bold">Modelo / Idioma</th>
+                      <th className="py-2.5 px-3 font-bold">Público</th>
+                      <th className="py-2.5 px-3 font-bold">Prévia do Texto</th>
+                      <th className="py-2.5 px-3 font-bold text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 dark:divide-slate-800 text-xs">
+                    {visibleDefaultConfigs.map((cfg) => {
+                      const isEditingThis = editingDefaultKey === cfg.key;
+                      return (
+                        <React.Fragment key={cfg.key}>
+                          <tr
+                            className={
+                              isEditingThis
+                                ? 'bg-amber-50/60 dark:bg-amber-950/20'
+                                : 'hover:bg-stone-50 dark:hover:bg-slate-800/40'
+                            }
+                          >
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <span className={`font-bold ${cfg.titleCls}`}>{cfg.shortLang}</span>
+                            </td>
+                            <td className="py-3 px-3 font-semibold text-stone-800 dark:text-stone-100 whitespace-nowrap">
+                              {cfg.audience}
+                            </td>
+                            <td className="py-3 px-3 max-w-md">
+                              <p className="text-[11px] text-stone-600 dark:text-stone-400 line-clamp-2 whitespace-pre-wrap">
+                                {cfg.value}
+                              </p>
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingDefaultKey((prev) => (prev === cfg.key ? null : cfg.key))
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
+                                    isEditingThis
+                                      ? 'bg-amber-600 text-white'
+                                      : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300'
+                                  }`}
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  <span>{isEditingThis ? 'Fechar' : 'Editar'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setVisualizerFlowKey(cfg.flowKey);
+                                    setShowPhoneVisualizerModal(true);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Smartphone className="w-3 h-3 text-emerald-600" />
+                                  <span>Celular</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDuplicateDefaultAsCustom(cfg.duplicateKey)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>Duplicar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingTemplates}
+                                  onClick={() => handleRestoreDefaultTemplate(cfg.restoreKey)}
+                                  className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 text-[11px] font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Restaurar</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                          {isEditingThis && (
+                            <tr className="bg-stone-50/90 dark:bg-slate-950/60">
+                              <td colSpan={4} className="p-4 border-t border-amber-300/60 dark:border-amber-800/40">
+                                {renderDefaultTemplateEditorBody(cfg)}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {visibleDefaultConfigs.map((cfg) => {
+                  const IconComp = cfg.icon;
+                  return (
+                    <div
+                      key={cfg.key}
+                      className={`p-4 rounded-2xl border space-y-3 ${cfg.cardBorderCls}`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className={`text-xs font-bold flex items-center gap-1.5 ${cfg.titleCls}`}>
+                          <IconComp className="w-4 h-4" />
+                          {cfg.title}
+                        </span>
+                      </div>
+                      {renderDefaultTemplateEditorBody(cfg)}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
-
-      {/* BLOCO 1: MODELOS EM PORTUGUÊS (BRASIL +55) */}
-      {(templateLangFilter === 'all' || templateLangFilter === 'pt') && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* 1A. BRASIL - NÃO CADASTRADOS */}
-          <div className="p-4 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
-                <ImageIcon className="w-4 h-4" />
-                🇧🇷 1. Brasil (+55) — Não Cadastrados (Imagem + Convite)
-              </span>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleDuplicateDefaultAsCustom('pt_unregistered')}
-                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <Copy className="w-3 h-3" /> Duplicar como Nova
-                </button>
-                <button
-                  type="button"
-                  disabled={savingTemplates}
-                  onClick={() => handleRestoreDefaultTemplate('unregistered')}
-                  className="text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" /> Padrão BR
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-semibold text-stone-500 dark:text-stone-400">
-                Inserir variável:
-              </span>
-              {[
-                { tag: '{saudacao}', title: 'Bom dia / Boa tarde / Boa noite automático' },
-                { tag: '{nome}', title: 'Primeiro nome próprio válido do contato' },
-              ].map((v) => (
-                <button
-                  key={v.tag}
-                  type="button"
-                  title={v.title}
-                  onClick={() => handleInsertVariable('unregistered', v.tag)}
-                  className="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border border-amber-500/30 text-[10px] font-mono font-semibold cursor-pointer"
-                >
-                  + {v.tag}
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              ref={unregisteredTextareaRef}
-              rows={9}
-              value={unregisteredTemplate}
-              onChange={(e) => setUnregisteredTemplate(e.target.value)}
-              className="w-full p-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:border-amber-500 outline-none text-xs leading-relaxed text-stone-800 dark:text-stone-200"
-            />
-
-            {showLivePreview && (
-              <div className="p-3 rounded-xl bg-emerald-950/90 text-emerald-50 text-[11px] whitespace-pre-wrap border border-emerald-700/50 space-y-2">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold mb-0.5">
-                    Prévia BR (1º Nome = &ldquo;Thiago&rdquo;):
-                  </div>
-                  {renderLivePreviewText(unregisteredTemplate, { sampleName: 'Thiago Prata', isIntl: false })}
-                </div>
-                <div className="pt-2 border-t border-emerald-800/70 text-emerald-200/90">
-                  <span className="text-[10px] uppercase font-bold text-amber-300">Se sem nome válido: </span>
-                  {renderLivePreviewText(unregisteredTemplate, { sampleName: '', isIntl: false }).split('\n')[0]}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-stone-500">
-                Usa apenas o <strong>1º nome</strong> em <code className="font-mono">{'{nome}'}</code>.
-              </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={handleSaveTemplates}
-                className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
-              >
-                {savingTemplates ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                <span>Salvar Modelo</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 1B. BRASIL - JÁ CADASTRADOS */}
-          <div className="p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4" />
-                🇧🇷 2. Brasil (+55) — Já Cadastrados (Planos Grátis &amp; Pago)
-              </span>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleDuplicateDefaultAsCustom('pt_registered')}
-                  className="text-[11px] font-medium text-teal-700 dark:text-teal-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <Copy className="w-3 h-3" /> Duplicar como Nova
-                </button>
-                <button
-                  type="button"
-                  disabled={savingTemplates}
-                  onClick={() => handleRestoreDefaultTemplate('registered')}
-                  className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" /> Padrão BR
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-semibold text-stone-500 dark:text-stone-400">
-                Inserir variável:
-              </span>
-              {[
-                { tag: '{saudacao}', title: 'Bom dia / Boa tarde / Boa noite automático' },
-                { tag: '{nome}', title: 'Primeiro nome próprio válido do membro' },
-                { tag: '{contexto}', title: 'Última sessão ou objetivo principal do usuário no App' },
-              ].map((v) => (
-                <button
-                  key={v.tag}
-                  type="button"
-                  title={v.title}
-                  onClick={() => handleInsertVariable('registered', v.tag)}
-                  className="px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-900 dark:text-emerald-200 border border-emerald-500/30 text-[10px] font-mono font-semibold cursor-pointer"
-                >
-                  + {v.tag}
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              ref={registeredTextareaRef}
-              rows={9}
-              value={registeredTemplate}
-              onChange={(e) => setRegisteredTemplate(e.target.value)}
-              className="w-full p-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:border-emerald-500 outline-none text-xs leading-relaxed text-stone-800 dark:text-stone-200"
-            />
-
-            {showLivePreview && (
-              <div className="p-3 rounded-xl bg-emerald-950/90 text-emerald-50 text-[11px] whitespace-pre-wrap border border-emerald-700/50">
-                <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold mb-0.5">
-                  Prévia BR (Membro Cadastrado — 1º Nome = &ldquo;Edson&rdquo;):
-                </div>
-                {renderLivePreviewText(registeredTemplate, {
-                  sampleName: 'Edson Manoel',
-                  sampleContext: 'Suas conversas seguem guardadas com todo sigilo esperando por você.',
-                  isIntl: false,
-                })}
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-stone-500">
-                Integra <code className="font-mono">{'{nome}'}</code> (1º nome) + <code className="font-mono">{'{contexto}'}</code>.
-              </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={handleSaveTemplates}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
-              >
-                {savingTemplates ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                <span>Salvar Modelo</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* BLOCO 2: MODELOS EM INGLÊS BRITÂNICO (INTERNACIONAIS != +55) */}
-      {(templateLangFilter === 'all' || templateLangFilter === 'en') && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* 2A. INTERNACIONAL - NÃO CADASTRADOS (BRITISH ENGLISH) */}
-          <div className="p-4 rounded-2xl bg-sky-50/60 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-800/50 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-sky-900 dark:text-sky-300 flex items-center gap-1.5">
-                <Globe className="w-4 h-4" />
-                🇬🇧 3. Internacional (EN-GB) — Unregistered (Image + Invite)
-              </span>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleDuplicateDefaultAsCustom('en_unregistered')}
-                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <Copy className="w-3 h-3" /> Duplicar como Nova
-                </button>
-                <button
-                  type="button"
-                  disabled={savingTemplates}
-                  onClick={() => handleRestoreDefaultTemplate('intl_unregistered')}
-                  className="text-[11px] font-medium text-sky-800 dark:text-sky-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" /> Default EN-GB
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-semibold text-stone-500 dark:text-stone-400">
-                Inserir variável:
-              </span>
-              {[
-                { tag: '{saudacao}', title: 'Good morning / Good afternoon / Good evening (fuso horário do país)' },
-                { tag: '{nome}', title: 'First name only (if valid proper name)' },
-              ].map((v) => (
-                <button
-                  key={v.tag}
-                  type="button"
-                  title={v.title}
-                  onClick={() => handleInsertVariable('intl_unregistered', v.tag)}
-                  className="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-900 dark:text-sky-200 border border-sky-500/30 text-[10px] font-mono font-semibold cursor-pointer"
-                >
-                  + {v.tag}
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              ref={intlUnregisteredTextareaRef}
-              rows={9}
-              value={intlUnregisteredTemplate}
-              onChange={(e) => setIntlUnregisteredTemplate(e.target.value)}
-              className="w-full p-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:border-sky-500 outline-none text-xs leading-relaxed text-stone-800 dark:text-stone-200"
-            />
-
-            {showLivePreview && (
-              <div className="p-3 rounded-xl bg-slate-900 text-sky-50 text-[11px] whitespace-pre-wrap border border-sky-700/50 space-y-2">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-sky-300 font-bold mb-0.5">
-                    Prévia Internacional EN-GB (1º Nome = &ldquo;Oliver&rdquo;):
-                  </div>
-                  {renderLivePreviewText(intlUnregisteredTemplate, { sampleName: 'Oliver Smith', isIntl: true })}
-                </div>
-                <div className="pt-2 border-t border-sky-800/70 text-sky-200/90">
-                  <span className="text-[10px] uppercase font-bold text-amber-300">Se sem nome válido: </span>
-                  {renderLivePreviewText(intlUnregisteredTemplate, { sampleName: '', isIntl: true }).split('\n')[0]}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-stone-500">
-                Disparado automaticamente p/ números <code className="font-mono">+61</code>, <code className="font-mono">+44</code>, <code className="font-mono">+351</code>, <code className="font-mono">+1</code>, etc.
-              </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={handleSaveTemplates}
-                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
-              >
-                {savingTemplates ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                <span>Salvar Modelo</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 2B. INTERNACIONAL - JÁ CADASTRADOS (BRITISH ENGLISH) */}
-          <div className="p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/50 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-indigo-900 dark:text-indigo-300 flex items-center gap-1.5">
-                <Globe className="w-4 h-4" />
-                🇬🇧 4. Internacional (EN-GB) — Registered Members (Plans)
-              </span>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleDuplicateDefaultAsCustom('en_registered')}
-                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <Copy className="w-3 h-3" /> Duplicar como Nova
-                </button>
-                <button
-                  type="button"
-                  disabled={savingTemplates}
-                  onClick={() => handleRestoreDefaultTemplate('intl_registered')}
-                  className="text-[11px] font-medium text-indigo-800 dark:text-indigo-300 hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" /> Default EN-GB
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-semibold text-stone-500 dark:text-stone-400">
-                Inserir variável:
-              </span>
-              {[
-                { tag: '{saudacao}', title: 'Good morning / Good afternoon / Good evening (fuso horário do país)' },
-                { tag: '{nome}', title: 'First name only (if valid proper name)' },
-                { tag: '{contexto}', title: 'Context note in British English from recent session' },
-              ].map((v) => (
-                <button
-                  key={v.tag}
-                  type="button"
-                  title={v.title}
-                  onClick={() => handleInsertVariable('intl_registered', v.tag)}
-                  className="px-2 py-0.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-900 dark:text-indigo-200 border border-indigo-500/30 text-[10px] font-mono font-semibold cursor-pointer"
-                >
-                  + {v.tag}
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              ref={intlRegisteredTextareaRef}
-              rows={9}
-              value={intlRegisteredTemplate}
-              onChange={(e) => setIntlRegisteredTemplate(e.target.value)}
-              className="w-full p-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:border-indigo-500 outline-none text-xs leading-relaxed text-stone-800 dark:text-stone-200"
-            />
-
-            {showLivePreview && (
-              <div className="p-3 rounded-xl bg-slate-900 text-indigo-50 text-[11px] whitespace-pre-wrap border border-indigo-700/50">
-                <div className="text-[10px] uppercase tracking-wider text-indigo-300 font-bold mb-0.5">
-                  Prévia Internacional EN-GB (Registered — 1º Nome = &ldquo;Charlotte&rdquo;):
-                </div>
-                {renderLivePreviewText(intlRegisteredTemplate, {
-                  sampleName: 'Charlotte Taylor',
-                  sampleContext: 'Your conversations remain safely stored in complete confidence whenever you wish to continue.',
-                  isIntl: true,
-                })}
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-stone-500">
-                Inglês Britânico (<em>personalised, judgement, free of charge</em>).
-              </span>
-              <button
-                type="button"
-                disabled={savingTemplates}
-                onClick={handleSaveTemplates}
-                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
-              >
-                {savingTemplates ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                <span>Salvar Modelo</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -3499,99 +3957,148 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             </form>
           </div>
 
-          {/* SELETOR DIRETO DE QUAL PÁGINA DE EBOOKS ENVIAR AOS CONTATOS EVOLUTION (ANTES DO CONVITE) */}
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-indigo-50/90 via-amber-50/60 to-teal-50/60 dark:from-indigo-950/35 dark:via-slate-900 dark:to-teal-950/30 border border-indigo-200 dark:border-indigo-800/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <img
-                src={
-                  buildEbookWhatsappPayload(quickEbookSlug)?.coverImg ||
-                  '/ebooks/covers/colecao-completa.jpg'
+          {/* SELETOR DIRETO DE QUAL PÁGINA DE EBOOKS ENVIAR AOS CONTATOS EVOLUTION (RECOLHÍVEL) */}
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-indigo-50/90 via-amber-50/60 to-teal-50/60 dark:from-indigo-950/35 dark:via-slate-900 dark:to-teal-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-3">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => toggleContactBanner('ebookBar')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  toggleContactBanner('ebookBar');
                 }
-                alt="Capa eBook"
-                className="w-11 h-15 object-cover rounded-lg border border-indigo-300 dark:border-indigo-700 shadow-sm shrink-0"
-              />
-              <div className="min-w-0 space-y-0.5">
-                <div className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex flex-wrap items-center gap-1.5">
-                  <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                  <span>Enviar Página dos eBooks para Contatos da Evolution (Autor: Thiago Prata)</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                    🛡️ Links Blindados Anti-Bloqueio Meta
-                  </span>
-                </div>
+              }}
+              className="flex items-center justify-between gap-2 cursor-pointer select-none"
+            >
+              <div className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex flex-wrap items-center gap-1.5">
+                <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>Enviar Página dos eBooks para Contatos da Evolution (Autor: Thiago Prata)</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                  🛡️ Links Blindados Anti-Bloqueio Meta
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-white/90 dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 shrink-0">
+                {openContactBanners.ebookBar ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span>{openContactBanners.ebookBar ? 'Recolher' : 'Expandir'}</span>
+              </span>
+            </div>
+
+            {openContactBanners.ebookBar && (
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={
+                    buildEbookWhatsappPayload(quickEbookSlug)?.coverImg ||
+                    '/ebooks/covers/colecao-completa.jpg'
+                  }
+                  alt="Capa eBook"
+                  className="w-11 h-15 object-cover rounded-lg border border-indigo-300 dark:border-indigo-700 shadow-sm shrink-0"
+                />
                 <p className="text-[11px] text-stone-600 dark:text-stone-300">
                   Escolha abaixo qual página o botão roxo <strong>&ldquo;{buildEbookWhatsappPayload(quickEbookSlug)?.shortLabel || 'Página dos eBooks'}&rdquo;</strong> enviará com rotas editoriais rotacionadas (<code>/biblioteca</code>, <code>/leituras</code>, <code>/acervo</code>) + Modo Blindado 2 Etapas p/ lotes:
                 </p>
               </div>
-            </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-              <select
-                value={quickEbookSlug}
-                onChange={(e) => setQuickEbookSlug(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-600 text-xs font-semibold text-stone-900 dark:text-white w-full sm:w-88 cursor-pointer"
-              >
-                <option value="loja-geral">
-                  🌐 Biblioteca Geral dos eBooks (/biblioteca • Todos + Carrinho)
-                </option>
-                <option value="colecao-completa">
-                  🔥 Coleção Completa 8 em 1 (/biblioteca/colecao-completa • R$ 111,44)
-                </option>
-                {(ebookStoreCatalog.ebooks || []).map((eb) => (
-                  <option key={eb.slug} value={eb.slug}>
-                    📘 Vol. {String(eb.volumeNumber).padStart(2, '0')} — {eb.title} (R$ 19,90)
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                <select
+                  value={quickEbookSlug}
+                  onChange={(e) => setQuickEbookSlug(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-600 text-xs font-semibold text-stone-900 dark:text-white w-full sm:w-88 cursor-pointer"
+                >
+                  <option value="loja-geral">
+                    🌐 Biblioteca Geral dos eBooks (/biblioteca • Todos + Carrinho)
                   </option>
-                ))}
-              </select>
+                  <option value="colecao-completa">
+                    🔥 Coleção Completa 8 em 1 (/biblioteca/colecao-completa • R$ 111,44)
+                  </option>
+                  {(ebookStoreCatalog.ebooks || []).map((eb) => (
+                    <option key={eb.slug} value={eb.slug}>
+                      📘 Vol. {String(eb.volumeNumber).padStart(2, '0')} — {eb.title} (R$ 19,90)
+                    </option>
+                  ))}
+                </select>
 
-              <a
-                href={
-                  buildEbookWhatsappPayload(quickEbookSlug)?.dedicatedUrl ||
-                  '/loja/ebooks'
-                }
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 hover:border-indigo-500 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 flex items-center gap-1 shrink-0"
-                title="Abrir a página de eBooks selecionada em nova guia"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Ver Página</span>
-              </a>
+                <a
+                  href={
+                    buildEbookWhatsappPayload(quickEbookSlug)?.dedicatedUrl ||
+                    '/loja/ebooks'
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 hover:border-indigo-500 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 flex items-center gap-1 shrink-0"
+                  title="Abrir a página de eBooks selecionada em nova guia"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Ver Página</span>
+                </a>
+              </div>
             </div>
+            )}
           </div>
 
-          {/* BARRA RÁPIDA DE ESCOLHA DA IMAGEM DE CONVITE (4 OPÇÕES) + EDIÇÃO / CRIAÇÃO DE MENSAGENS */}
+          {/* BARRA RÁPIDA DE ESCOLHA DA IMAGEM DE CONVITE + EDIÇÃO / CRIAÇÃO DE MENSAGENS (RECOLHÍVEL) */}
           <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50/75 dark:bg-amber-950/20 border border-amber-200/90 dark:border-amber-800/50 space-y-3">
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => toggleContactBanner('inviteBar')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  toggleContactBanner('inviteBar');
+                }
+              }}
+              className="flex items-center justify-between gap-2 cursor-pointer select-none"
+            >
+              <div className="text-xs font-bold text-amber-950 dark:text-amber-200 flex flex-wrap items-center gap-1.5">
+                <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <span>Imagem Padrão do Convite para Novos Usuários ({inviteImages.length} imagens) &amp; Atalhos de Mensagem</span>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-white/90 dark:bg-slate-800 border border-amber-200 dark:border-slate-700 text-[11px] font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1 shrink-0">
+                {openContactBanners.inviteBar ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span>{openContactBanners.inviteBar ? 'Recolher' : 'Expandir'}</span>
+              </span>
+            </div>
+
+            {openContactBanners.inviteBar && (
+            <>
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-1">
               <div className="space-y-0.5">
-                <div className="text-xs font-bold text-amber-950 dark:text-amber-200 flex flex-wrap items-center gap-1.5">
-                  <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <span>Imagem Padrão do Convite para Novos Usuários (Escolha entre as 4 opções):</span>
-                </div>
                 <p className="text-[11px] text-stone-600 dark:text-stone-300">
-                  Clique em uma das 4 artes abaixo para definir qual imagem acompanha o botão laranja <strong>&ldquo;Convite c/ Imagem&rdquo;</strong> e as campanhas de convite:
+                  Clique em uma imagem para defini-la no botão laranja <strong>&ldquo;Convite c/ Imagem&rdquo;</strong>, exclua ou insira novas imagens abaixo:
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {OFFICIAL_INVITE_IMAGE_OPTIONS.map((opt) => {
+                {inviteImages.map((opt) => {
                   const cleanCurrent = String(unregisteredImageUrl || '').split('#')[0].trim();
                   const isSelectedImg =
-                    cleanCurrent === opt.url || cleanCurrent.endsWith(opt.previewSrc);
+                    cleanCurrent === opt.url ||
+                    (opt.previewSrc && cleanCurrent.endsWith(opt.previewSrc));
+                  const canDelete = inviteImages.length > 1;
+                  const isDeletingThis = deletingInviteImgId === opt.id;
 
                   return (
-                    <button
+                    <div
                       key={opt.id}
-                      type="button"
-                      disabled={savingTemplates}
-                      onClick={() => handleSelectOfficialInviteImage(opt.url, true)}
-                      className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer ${
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => !savingTemplates && handleSelectOfficialInviteImage(opt.url, true)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          if (!savingTemplates) handleSelectOfficialInviteImage(opt.url, true);
+                        }
+                      }}
+                      className={`pl-2 pr-1.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer ${
                         isSelectedImg
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                           : 'bg-white dark:bg-slate-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-slate-700 hover:border-amber-500'
                       }`}
                     >
                       <img
-                        src={opt.previewSrc}
+                        src={opt.previewSrc || opt.url}
                         alt={opt.shortTitle}
                         className="w-8 h-8 rounded-lg object-cover border border-black/10 shrink-0 bg-black"
                       />
@@ -3605,9 +4112,43 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                           {isSelectedImg ? '✓ Ativa nos convites' : 'Clique p/ usar'}
                         </div>
                       </div>
-                    </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={(e) => handleDeleteInviteImage(opt, e)}
+                          title={`Excluir "${opt.shortTitle}"`}
+                          className={`p-1 rounded-lg transition cursor-pointer disabled:opacity-50 ${
+                            isSelectedImg
+                              ? 'text-white/90 hover:bg-rose-600'
+                              : 'text-rose-500 hover:bg-rose-500/15'
+                          }`}
+                        >
+                          {isDeletingThis ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
+
+                <button
+                  type="button"
+                  disabled={uploadingInviteImg}
+                  onClick={() => inviteImageInputRef.current?.click()}
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-dashed border-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  title="Inserir uma nova imagem (JPEG, PNG ou WebP até 6 MB)"
+                >
+                  {uploadingInviteImg ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{uploadingInviteImg ? 'Enviando...' : '+ Inserir Imagem'}</span>
+                </button>
 
                 <button
                   type="button"
@@ -3713,6 +4254,8 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                 </div>
               )}
             </div>
+            </>
+            )}
           </div>
 
           {/* BARRA DE SELEÇÃO EM MASSA ("SELECIONAR TODOS" / "DESMARCAR TODOS") */}
@@ -4399,11 +4942,23 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
         </div>
       )}
 
+      <input
+        ref={inviteImageInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) handleUploadInviteImageFile(f);
+        }}
+      />
+
       {customTemplateModal && (
         <WhatsappCustomTemplateModal
           mode={customTemplateModal.mode}
           initialTemplate={customTemplateModal.template}
-          officialImageOptions={OFFICIAL_INVITE_IMAGE_OPTIONS}
+          officialImageOptions={inviteImages}
           defaultImageUrl={unregisteredImageUrl}
           renderLivePreviewText={renderLivePreviewText}
           onClose={() => setCustomTemplateModal(null)}

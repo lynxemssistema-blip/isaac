@@ -231,6 +231,10 @@ export default function SuperAdminWhatsAppWebPage({
   const [groups, setGroups] = useState([]);
   const [groupBroadcasts, setGroupBroadcasts] = useState([]);
   const [templates, setTemplates] = useState(null);
+  const inviteImageOptions =
+    templates?.inviteImages?.length > 0
+      ? templates.inviteImages
+      : OFFICIAL_INVITE_IMAGE_OPTIONS;
   const [ebooks, setEbooks] = useState([]);
 
   // Navegação e Seleção
@@ -1997,7 +2001,7 @@ export default function SuperAdminWhatsAppWebPage({
                           </button>
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {OFFICIAL_INVITE_IMAGE_OPTIONS.map((opt) => (
+                          {inviteImageOptions.map((opt) => (
                             <button
                               key={opt.id}
                               type="button"
@@ -2008,7 +2012,7 @@ export default function SuperAdminWhatsAppWebPage({
                               }}
                               className="p-1.5 rounded-xl border border-slate-700 hover:border-emerald-500 text-left flex items-center gap-2 cursor-pointer"
                             >
-                              <img src={opt.previewSrc} alt={opt.shortTitle} className="w-8 h-8 rounded object-cover" />
+                              <img src={opt.previewSrc || opt.url} alt={opt.shortTitle} className="w-8 h-8 rounded object-cover" />
                               <span className="text-[10px] font-semibold line-clamp-2">{opt.shortTitle}</span>
                             </button>
                           ))}
@@ -2439,7 +2443,7 @@ export default function SuperAdminWhatsAppWebPage({
         <WhatsappCustomTemplateModal
           mode={customTplModal.mode}
           initialTemplate={customTplModal.template}
-          officialImageOptions={OFFICIAL_INVITE_IMAGE_OPTIONS}
+          officialImageOptions={inviteImageOptions}
           defaultImageUrl={templates?.unregisteredImageUrl}
           renderLivePreviewText={renderPersonalisedTemplate}
           onClose={() => setCustomTplModal(null)}

@@ -560,9 +560,17 @@ export async function sendWhatsAppImageSafe({ jidOrNumber, caption, mediaUrl, fi
   }
 
   const uniqueTag = shortDeterministicHash(`${jidOrNumber}:${fileSeed || Date.now()}`).slice(0, 5);
+  const cleanLower = cleanMediaUrl.split('?')[0].toLowerCase();
+  const inferredMime = cleanLower.endsWith('.png')
+    ? 'image/png'
+    : cleanLower.endsWith('.webp')
+    ? 'image/webp'
+    : 'image/jpeg';
+  const inferredExt =
+    inferredMime === 'image/png' ? 'png' : inferredMime === 'image/webp' ? 'webp' : 'jpg';
   const dynamicFileName = cleanMediaUrl.includes('/ebooks/covers/')
-    ? `edicao-isaac-${uniqueTag}.jpg`
-    : `isaac-${uniqueTag}.jpg`;
+    ? `edicao-isaac-${uniqueTag}.${inferredExt}`
+    : `isaac-${uniqueTag}.${inferredExt}`;
 
   const resp = await fetch(`${cfg.baseUrl}/message/sendMedia/${encodeURIComponent(cfg.instanceName)}`, {
     method: 'POST',
@@ -573,7 +581,7 @@ export async function sendWhatsAppImageSafe({ jidOrNumber, caption, mediaUrl, fi
     body: JSON.stringify({
       number: jidOrNumber,
       mediatype: 'image',
-      mimetype: 'image/jpeg',
+      mimetype: inferredMime,
       caption: caption || '',
       media: mediaPayload,
       fileName: dynamicFileName,
@@ -874,7 +882,330 @@ function sanitizeCustomTemplatesList(rawList) {
     }));
 }
 
+const INVITE_IMAGES_BUCKET = 'izaque-invite-images';
+const MAX_INVITE_IMAGE_BYTES = 6 * 1024 * 1024;
+const ALLOWED_INVITE_IMAGE_MIMES = new Map([
+  ['image/jpeg', 'jpg'],
+  ['image/jpg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+]);
+
+const DEFAULT_INVITE_IMAGE_ENTRIES = [
+  {
+    id: 'og-cover',
+    shortTitle: 'Capa Ouro & Obsidiana',
+    subtitle: 'Imagem original da Plataforma',
+    label: 'Capa Ouro & Obsidiana',
+    previewSrc: '/og-isaac-cover.jpg',
+    url: 'https://isaac.lynxems.com.br/og-isaac-cover.jpg',
+    isBuiltin: true,
+    storagePath: null,
+  },
+  {
+    id: 'isaac-black',
+    shortTitle: 'ISAAC Fundo Preto & Pilares',
+    subtitle: 'Inovação • Sustentabilidade • Amor • Atitude • Competências',
+    label: 'ISAAC Fundo Preto & Pilares',
+    previewSrc: '/invite-isaac-black.jpg',
+    url: 'https://isaac.lynxems.com.br/invite-isaac-black.jpg',
+    isBuiltin: true,
+    storagePath: null,
+  },
+  {
+    id: 'isaac-white',
+    shortTitle: 'ISAAC Fundo Branco & Pilares',
+    subtitle: 'Inovação • Sustentabilidade • Amor • Atitude • Competências',
+    label: 'ISAAC Fundo Branco & Pilares',
+    previewSrc: '/invite-isaac-white.jpg',
+    url: 'https://isaac.lynxems.com.br/invite-isaac-white.jpg',
+    isBuiltin: true,
+    storagePath: null,
+  },
+  {
+    id: 'isaac-mint',
+    shortTitle: 'ISAAC Fundo Verde Menta',
+    subtitle: 'Estrela minimalista fundo menta',
+    label: 'ISAAC Fundo Verde Menta',
+    previewSrc: '/invite-isaac-mint.jpg',
+    url: 'https://isaac.lynxems.com.br/invite-isaac-mint.jpg',
+    isBuiltin: true,
+    storagePath: null,
+  },
+];
+
+async function ensureInviteImagesBucket() {
+  try {
+    const { data, error } = await supabaseAdmin.storage.getBucket(INVITE_IMAGES_BUCKET);
+    if (!error && data) return;
+  } catch {
+    // bucket precisa ser criado abaixo
+  }
+
+  const { error: createError } = await supabaseAdmin.storage.createBucket(INVITE_IMAGES_BUCKET, {
+    public: true,
+    fileSizeLimit: MAX_INVITE_IMAGE_BYTES + 512 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+  });
+
+  if (createError && !String(createError.message || '').toLowerCase().includes('already exists')) {
+    throw new Error(`Falha ao preparar bucket de imagens de convite: ${createError.message}`);
+  }
+}
+
+async function loadMasterProfileForInviteImages() {
+  const superAdminEmail = (process.env.SUPERADMIN_EMAIL || 'edsonmanoel2012@gmail.com')
+    .trim()
+    .toLowerCase();
+  const { data: edsonRow, error } = await supabaseAdmin
+    .from('izaque_profiles')
+    .select('id, preferences')
+    .eq('email', superAdminEmail)
+    .maybeSingle();
+
+  if (error) throw error;
+  return edsonRow || null;
+}
+
+function sanitizeInviteImageEntry(item = {}) {
+  const url = String(item?.url || '').trim();
+  if (!url) return null;
+  const shortTitle = String(item?.shortTitle || item?.label || 'Imagem de Convite').trim().slice(0, 80);
+  const subtitle = String(item?.subtitle || 'Imagem personalizada').trim().slice(0, 140);
+  return {
+    id: String(item?.id || `img-${shortDeterministicHash(url)}`).trim(),
+    shortTitle,
+    subtitle,
+    label: String(item?.label || shortTitle).trim().slice(0, 80),
+    url,
+    previewSrc: String(item?.previewSrc || url).trim(),
+    isBuiltin: Boolean(item?.isBuiltin),
+    storagePath: item?.storagePath ? String(item.storagePath).trim() : null,
+    createdAt: item?.createdAt || null,
+  };
+}
+
+export async function getSavedOutreachInviteImages() {
+  try {
+    const edsonRow = await loadMasterProfileForInviteImages();
+    const rawList = edsonRow?.preferences?.whatsapp_invite_images;
+    if (Array.isArray(rawList) && rawList.length > 0) {
+      const cleaned = rawList.map(sanitizeInviteImageEntry).filter(Boolean);
+      if (cleaned.length > 0) return cleaned;
+    }
+  } catch (err) {
+    console.warn('⚠️ Falha ao carregar imagens de convite personalizadas:', err.message);
+  }
+  return DEFAULT_INVITE_IMAGE_ENTRIES.map((item) => ({ ...item }));
+}
+
+export async function uploadOutreachInviteImage({
+  title = '',
+  subtitle = '',
+  fileName = 'convite-isaac.jpg',
+  mimeType = '',
+  base64Data = '',
+}) {
+  const rawInput = String(base64Data || '').trim();
+  if (!rawInput) {
+    throw new Error('Envie os dados da imagem em Base64.');
+  }
+
+  let detectedMime = String(mimeType || '').trim().toLowerCase();
+  let cleanBase64 = rawInput;
+  const dataUrlMatch = rawInput.match(/^data:([^;]+);base64,(.+)$/i);
+  if (dataUrlMatch) {
+    detectedMime = detectedMime || String(dataUrlMatch[1] || '').trim().toLowerCase();
+    cleanBase64 = dataUrlMatch[2];
+  }
+
+  const normalizedMime = detectedMime === 'image/jpg' ? 'image/jpeg' : detectedMime;
+  const ext = ALLOWED_INVITE_IMAGE_MIMES.get(normalizedMime);
+  if (!ext) {
+    throw new Error('Formato não suportado. Use apenas imagens JPEG, PNG ou WebP.');
+  }
+
+  const buffer = Buffer.from(cleanBase64, 'base64');
+  if (!buffer.length) {
+    throw new Error('Arquivo de imagem vazio ou inválido.');
+  }
+  if (buffer.length > MAX_INVITE_IMAGE_BYTES) {
+    throw new Error('Imagem excede o limite de 6 MB.');
+  }
+
+  await ensureInviteImagesBucket();
+
+  const baseName = path.basename(String(fileName || 'convite-isaac'), path.extname(String(fileName || '')));
+  const safeSlug =
+    baseName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase()
+      .slice(0, 40) || 'convite-isaac';
+
+  const storagePath = `${safeSlug}-${Date.now()}-${shortDeterministicHash(cleanBase64.slice(0, 128))}.${ext}`;
+  const { error: uploadError } = await supabaseAdmin.storage
+    .from(INVITE_IMAGES_BUCKET)
+    .upload(storagePath, buffer, {
+      contentType: normalizedMime,
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(`Falha ao salvar imagem no Storage: ${uploadError.message}`);
+  }
+
+  const { data: pubData } = supabaseAdmin.storage
+    .from(INVITE_IMAGES_BUCKET)
+    .getPublicUrl(storagePath);
+
+  const publicUrl = String(pubData?.publicUrl || '').trim();
+  if (!publicUrl) {
+    throw new Error('Não foi possível obter a URL pública da imagem enviada.');
+  }
+
+  const derivedTitle = baseName.replace(/[_-]+/g, ' ').trim() || 'Nova Imagem de Convite';
+  const cleanTitle = String(title || derivedTitle).trim().slice(0, 80);
+  const cleanSubtitle = String(subtitle || 'Imagem personalizada enviada pelo SuperAdmin')
+    .trim()
+    .slice(0, 140);
+
+  const newEntry = sanitizeInviteImageEntry({
+    id: `custom-${crypto.randomUUID().slice(0, 8)}`,
+    shortTitle: cleanTitle,
+    subtitle: cleanSubtitle,
+    label: cleanTitle,
+    url: publicUrl,
+    previewSrc: publicUrl,
+    isBuiltin: false,
+    storagePath,
+    createdAt: new Date().toISOString(),
+  });
+
+  const edsonRow = await loadMasterProfileForInviteImages();
+  if (!edsonRow?.id) {
+    throw new Error('Perfil administrador mestre não encontrado para persistir a imagem.');
+  }
+
+  const currentList = await getSavedOutreachInviteImages();
+  const nextList = [...currentList, newEntry];
+
+  const { error: prefError } = await supabaseAdmin
+    .from('izaque_profiles')
+    .update({
+      preferences: {
+        ...(edsonRow.preferences || {}),
+        whatsapp_invite_images: nextList,
+      },
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', edsonRow.id);
+
+  if (prefError) {
+    throw new Error(`Falha ao registrar imagem no perfil: ${prefError.message}`);
+  }
+
+  invalidateCache('system:settings');
+  return {
+    image: newEntry,
+    images: nextList,
+  };
+}
+
+export async function deleteOutreachInviteImage(imageId) {
+  const cleanId = String(imageId || '').trim();
+  if (!cleanId) {
+    throw new Error('ID da imagem é obrigatório.');
+  }
+
+  const currentList = await getSavedOutreachInviteImages();
+  const targetIndex = currentList.findIndex((item) => item.id === cleanId);
+  if (targetIndex === -1) {
+    throw new Error('Imagem não encontrada no seletor.');
+  }
+  if (currentList.length <= 1) {
+    throw new Error('Mantenha pelo menos 1 imagem cadastrada no seletor.');
+  }
+
+  const removed = currentList[targetIndex];
+  const nextList = currentList.filter((item) => item.id !== cleanId);
+
+  if (removed.storagePath) {
+    try {
+      await supabaseAdmin.storage.from(INVITE_IMAGES_BUCKET).remove([removed.storagePath]);
+    } catch (storageErr) {
+      console.warn('⚠️ Aviso ao remover objeto do bucket izaque-invite-images:', storageErr.message);
+    }
+  }
+
+  const edsonRow = await loadMasterProfileForInviteImages();
+  if (!edsonRow?.id) {
+    throw new Error('Perfil administrador mestre não encontrado.');
+  }
+
+  const { error: prefError } = await supabaseAdmin
+    .from('izaque_profiles')
+    .update({
+      preferences: {
+        ...(edsonRow.preferences || {}),
+        whatsapp_invite_images: nextList,
+      },
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', edsonRow.id);
+
+  if (prefError) {
+    throw new Error(`Falha ao atualizar lista de imagens: ${prefError.message}`);
+  }
+
+  let activeImageUrl = nextList[0].url;
+  try {
+    const { data: sysRow } = await supabaseAdmin
+      .from('izaque_system_settings')
+      .select('whatsapp_outreach_image_url')
+      .eq('id', 'global')
+      .maybeSingle();
+
+    const currentSavedUrl = stripMediaUrlMeta(sysRow?.whatsapp_outreach_image_url || '');
+    const removedCleanUrl = stripMediaUrlMeta(removed.url);
+    const matchesRemoved =
+      currentSavedUrl === removedCleanUrl ||
+      (removed.previewSrc && currentSavedUrl.endsWith(removed.previewSrc));
+
+    if (matchesRemoved || !currentSavedUrl) {
+      await supabaseAdmin
+        .from('izaque_system_settings')
+        .update({
+          whatsapp_outreach_image_url: nextList[0].url,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', 'global');
+      activeImageUrl = nextList[0].url;
+    } else {
+      activeImageUrl = sysRow?.whatsapp_outreach_image_url || nextList[0].url;
+    }
+  } catch (sysErr) {
+    console.warn('⚠️ Aviso ao atualizar whatsapp_outreach_image_url após exclusão:', sysErr.message);
+  }
+
+  invalidateCache('system:settings');
+  return {
+    deletedId: cleanId,
+    images: nextList,
+    activeImageUrl,
+  };
+}
+
 export async function getSavedOutreachTemplates() {
+  let inviteImages = DEFAULT_INVITE_IMAGE_ENTRIES.map((item) => ({ ...item }));
+  try {
+    inviteImages = await getSavedOutreachInviteImages();
+  } catch {
+    inviteImages = DEFAULT_INVITE_IMAGE_ENTRIES.map((item) => ({ ...item }));
+  }
+
   try {
     const { data } = await supabaseAdmin
       .from('izaque_system_settings')
@@ -892,7 +1223,7 @@ export async function getSavedOutreachTemplates() {
     const customTemplates = sanitizeCustomTemplatesList(data?.whatsapp_outreach_custom_templates);
 
     return {
-      unregisteredImageUrl: savedImageUrl || DEFAULT_ISAAC_IMAGE_URL,
+      unregisteredImageUrl: savedImageUrl || inviteImages[0]?.url || DEFAULT_ISAAC_IMAGE_URL,
       unregisteredTemplate: savedUnregistered,
       registeredTemplate: savedRegistered,
       intlUnregisteredTemplate: savedIntlUnregistered,
@@ -906,8 +1237,9 @@ export async function getSavedOutreachTemplates() {
       hasCustomRegistered: Boolean(savedRegistered),
       hasCustomIntlUnregistered: Boolean(savedIntlUnregistered),
       hasCustomIntlRegistered: Boolean(savedIntlRegistered),
-      defaultImageUrl: DEFAULT_ISAAC_IMAGE_URL,
-      inviteImageOptions: OFFICIAL_INVITE_IMAGES,
+      defaultImageUrl: inviteImages[0]?.url || DEFAULT_ISAAC_IMAGE_URL,
+      inviteImages,
+      inviteImageOptions: inviteImages,
       defaultUnregisteredTemplate: DEFAULT_UNREGISTERED_TEMPLATE,
       defaultRegisteredTemplate: DEFAULT_REGISTERED_TEMPLATE,
       defaultIntlUnregisteredTemplate: DEFAULT_INTL_UNREGISTERED_TEMPLATE,
@@ -915,7 +1247,7 @@ export async function getSavedOutreachTemplates() {
     };
   } catch {
     return {
-      unregisteredImageUrl: DEFAULT_ISAAC_IMAGE_URL,
+      unregisteredImageUrl: inviteImages[0]?.url || DEFAULT_ISAAC_IMAGE_URL,
       unregisteredTemplate: '',
       registeredTemplate: '',
       intlUnregisteredTemplate: '',
@@ -929,8 +1261,9 @@ export async function getSavedOutreachTemplates() {
       hasCustomRegistered: false,
       hasCustomIntlUnregistered: false,
       hasCustomIntlRegistered: false,
-      defaultImageUrl: DEFAULT_ISAAC_IMAGE_URL,
-      inviteImageOptions: OFFICIAL_INVITE_IMAGES,
+      defaultImageUrl: inviteImages[0]?.url || DEFAULT_ISAAC_IMAGE_URL,
+      inviteImages,
+      inviteImageOptions: inviteImages,
       defaultUnregisteredTemplate: DEFAULT_UNREGISTERED_TEMPLATE,
       defaultRegisteredTemplate: DEFAULT_REGISTERED_TEMPLATE,
       defaultIntlUnregisteredTemplate: DEFAULT_INTL_UNREGISTERED_TEMPLATE,

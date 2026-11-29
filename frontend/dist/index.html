@@ -55,21 +55,22 @@
       (function() {
         try {
           var root = document.documentElement;
-          ['indigo', 'emerald', 'terracotta'].forEach(function(id) {
+          var valid = ['indigo', 'emerald', 'gold', 'terracotta'];
+          var saved = localStorage.getItem('isaac_app_theme') || localStorage.getItem('izaque_app_theme') || 'gold';
+          var active = valid.indexOf(saved) !== -1 ? saved : 'gold';
+          valid.forEach(function(id) {
             root.classList.remove('theme-' + id);
           });
-          root.classList.add('dark', 'theme-gold');
-          localStorage.setItem('isaac_app_theme', 'gold');
-          localStorage.setItem('izaque_app_theme', 'gold');
+          root.classList.add('dark', 'theme-' + active);
         } catch (e) {}
       })();
     </script>
-    <script type="module" crossorigin src="/assets/index-Dlbqc77_.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/icons-C0gQkxNE.js">
-    <link rel="modulepreload" crossorigin href="/assets/animations-C6-3QNPB.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-0bgUWwCs.js">
+    <script type="module" crossorigin src="/assets/index-DHQkWC9J.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/icons-CNbL53gG.js">
+    <link rel="modulepreload" crossorigin href="/assets/animations-BUed64HU.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-mX-fXOvo.js">
     <link rel="modulepreload" crossorigin href="/assets/supabase-C5o0XR4z.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-D_cGUVcu.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-CQU370A0.css">
   </head>
   <body class="bg-sanctuary-cream text-sanctuary-ink antialiased selection:bg-sanctuary-sageLight selection:text-sanctuary-sageDeep transition-colors duration-300">
     <div id="root"><!-- SEO_ROOT_SHELL --></div>

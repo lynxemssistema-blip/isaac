@@ -240,6 +240,7 @@ export default function App() {
             localStorage.setItem('izaque_app_theme', LOCKED_ACTIVE_THEME_ID);
             applyAppTheme(LOCKED_ACTIVE_THEME_ID);
           } else if (p.app_theme) {
+            localStorage.setItem('isaac_app_theme', p.app_theme);
             localStorage.setItem('izaque_app_theme', p.app_theme);
             applyAppTheme(p.app_theme);
           }
@@ -379,6 +380,7 @@ export default function App() {
         humanVoiceService.applySystemMasterSettings(e.detail);
         if (!e.detail.show_theme_selector && e.detail.default_theme) {
           applyAppTheme(e.detail.default_theme);
+          localStorage.setItem('isaac_app_theme', e.detail.default_theme);
           localStorage.setItem('izaque_app_theme', e.detail.default_theme);
         }
       }

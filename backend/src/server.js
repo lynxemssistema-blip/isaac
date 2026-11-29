@@ -138,6 +138,7 @@ app.use((req, res, next) => {
     req.path === '/api/chat/audio' ||
     req.path.startsWith('/api/webhooks/evolution') ||
     req.path.startsWith('/api/admin/pdf-campaigns') ||
+    req.path.startsWith('/api/admin/whatsapp/outreach/images') ||
     req.path.startsWith('/api/superadmin/whatsapp') ||
     /^\/api\/admin\/agents\/[^/]+\/documents/.test(req.path);
   return isLargeUpload ? largeUploadJsonParser(req, res, next) : defaultJsonParser(req, res, next);
