@@ -56,6 +56,7 @@ import {
   updateWhatsWebContactAttendanceApi,
   updateWhatsWebContactGroupsApi,
   sendWhatsWebMessageApi,
+  downloadWhatsWebContactsVcfApi,
 } from '../services/whatsappWebApi';
 import {
   syncAdminEvolutionContactsApi,
@@ -245,6 +246,7 @@ export default function SuperAdminWhatsAppWebPage({
 
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
   const [syncingContacts, setSyncingContacts] = useState(false);
+  const [exportingVcf, setExportingVcf] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
@@ -614,6 +616,20 @@ export default function SuperAdminWhatsAppWebPage({
       setErrorMsg(err.message || 'Falha ao sincronizar contatos.');
     } finally {
       setSyncingContacts(false);
+    }
+  };
+
+  const handleExportLegacyVcf = async () => {
+    setExportingVcf(true);
+    setErrorMsg('');
+    try {
+      const res = await downloadWhatsWebContactsVcfApi({ onlyLegacy: true });
+      const countTxt = res.count ? ` (${res.count} contatos)` : '';
+      showToast(`Arquivo ${res.filename}${countTxt} baixado! Importe no celular/Google Contacts da nova instância.`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Falha ao exportar contatos da instância anterior.');
+    } finally {
+      setExportingVcf(false);
     }
   };
 
@@ -1165,6 +1181,19 @@ export default function SuperAdminWhatsAppWebPage({
                 className="p-2 rounded-xl hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
               >
                 <RefreshCw className={`w-4 h-4 ${syncingContacts ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportLegacyVcf}
+                disabled={exportingVcf}
+                title="Exportar contatos da instância anterior (.VCF) para importar no celular da nova instância"
+                className="p-2 rounded-xl hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer disabled:opacity-50"
+              >
+                {exportingVcf ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-400" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
               </button>
               <button
                 type="button"

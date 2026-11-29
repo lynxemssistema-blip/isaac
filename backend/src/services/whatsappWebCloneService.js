@@ -1,5 +1,10 @@
 import { supabaseAdmin } from '../config/supabase.js';
-import { getEvolutionConfig } from '../config/evolutionConfig.js';
+import {
+  getEvolutionConfig,
+  hydrateEvolutionConfigFromDb,
+  SYSTEM_EVO_CONFIG_EVENT_TYPE,
+  SYSTEM_EVO_CONFIG_JID,
+} from '../config/evolutionConfig.js';
 import {
   sendWhatsAppTextSafe,
   sendWhatsAppAudioSafe,
@@ -560,6 +565,7 @@ async function resolveOrCreateContactRow(jidOrId) {
 }
 
 export async function getSuperAdminWhatsWebBootstrap() {
+  await hydrateEvolutionConfigFromDb().catch(() => {});
   const cfg = getEvoApiCfg();
 
   const [
@@ -568,6 +574,7 @@ export async function getSuperAdminWhatsWebBootstrap() {
     groupsRes,
     groupMembersRes,
     broadcastsRes,
+    recentEventsRes,
     templates,
     evoConnected,
     ebookStore,
@@ -586,6 +593,14 @@ export async function getSuperAdminWhatsWebBootstrap() {
       .select('*')
       .order('created_at', { ascending: false })
       .limit(80),
+    supabaseAdmin
+      .from('izaque_whatsapp_webhook_events')
+      .select('remote_jid, from_me, message_text, created_at, payload')
+      .neq('event_type', SYSTEM_EVO_CONFIG_EVENT_TYPE)
+      .neq('remote_jid', SYSTEM_EVO_CONFIG_JID)
+      .not('remote_jid', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(600),
     getSavedOutreachTemplates(),
     isEvolutionInstanceConnected().catch(() => false),
     getDynamicPublicStorePayload().catch(() => ({ ebooks: [], bundle: null })),
@@ -710,6 +725,61 @@ export async function getSuperAdminWhatsWebBootstrap() {
     });
   }
 
+  // Garante preservação das conversas da instância anterior (webhook events + disparos) na lista de Conversas
+  const seenCompInChats = new Set(
+    Array.from(chatMap.keys()).map((j) => extractComparablePhoneKey(j)).filter(Boolean)
+  );
+
+  for (const ev of recentEventsRes?.data || []) {
+    const rawJid = toDirectJid(ev?.remote_jid || '');
+    if (!rawJid || !rawJid.endsWith('@s.whatsapp.net') || rawJid === cfg.instanceJid) continue;
+    const comp = extractComparablePhoneKey(rawJid);
+    if (chatMap.has(rawJid) || (comp && seenCompInChats.has(comp))) continue;
+    if (comp) seenCompInChats.add(comp);
+
+    const matched = contactByJid.get(rawJid) || (comp ? contactByComp.get(comp) : null) || null;
+    const phoneMeta = parseUniversalPhone(rawJid);
+    const baseAtt = matched
+      ? {
+          aiEnabled: matched.aiEnabled,
+          humanEnabled: matched.humanEnabled,
+          attendanceMode: matched.attendanceMode,
+        }
+      : normalizeAttendanceTuple({ mode: 'both' });
+
+    chatMap.set(rawJid, {
+      jid: rawJid,
+      contactId: matched?.contactId || null,
+      phoneDigits: matched?.phoneDigits || rawJid.split('@')[0],
+      formattedPhone: matched?.formattedPhone || phoneMeta.displayFormatted || rawJid.split('@')[0],
+      countryFlag: matched?.countryFlag || phoneMeta.flag || '🇧🇷',
+      countryName: matched?.countryName || phoneMeta.country || 'Brasil',
+      isInternational: matched ? matched.isInternational : !phoneMeta.isBrazil,
+      displayName:
+        matched?.displayName ||
+        ev?.payload?.pushName ||
+        phoneMeta.displayFormatted ||
+        rawJid.split('@')[0],
+      firstName: matched?.firstName || '',
+      profilePicUrl: matched?.profilePicUrl || null,
+      isRegisteredUser: Boolean(matched?.isRegisteredUser),
+      appUserId: matched?.appUserId || null,
+      appEmail: matched?.appEmail || null,
+      appPlanId: matched?.appPlanId || null,
+      optOut: Boolean(matched?.optOut),
+      aiEnabled: baseAtt.aiEnabled,
+      humanEnabled: baseAtt.humanEnabled,
+      attendanceMode: baseAtt.attendanceMode,
+      groupIds: matched?.groupIds || [],
+      lastMessageText: ev?.message_text || ev?.payload?.caption || '',
+      lastMessageType: 'text',
+      lastMessageFromMe: Boolean(ev?.from_me),
+      lastMessageAt: ev?.created_at || matched?.lastOutreachAt || null,
+      unreadCount: 0,
+      hasLiveChat: false,
+    });
+  }
+
   const chats = Array.from(chatMap.values()).sort((a, b) => {
     const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
     const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
@@ -757,6 +827,7 @@ export async function getSuperAdminWhatsWebBootstrap() {
 }
 
 export async function getSuperAdminWhatsWebMessages(rawJid, limit = 80) {
+  await hydrateEvolutionConfigFromDb().catch(() => {});
   const cfg = getEvoApiCfg();
   const targetJid = toDirectJid(rawJid);
   if (!targetJid) throw new Error('JID inválido.');
@@ -821,6 +892,7 @@ export async function getSuperAdminWhatsWebMessages(rawJid, limit = 80) {
       .from('izaque_whatsapp_webhook_events')
       .select('id, from_me, message_text, event_type, created_at, payload')
       .eq('remote_jid', targetJid)
+      .neq('event_type', SYSTEM_EVO_CONFIG_EVENT_TYPE)
       .order('created_at', { ascending: false })
       .limit(safeLimit);
 
@@ -1191,5 +1263,85 @@ export async function sendSuperAdminWhatsWebMessage({
     jid: targetJid,
     messageId: sendRes?.messageId || null,
     sentAt: new Date().toISOString(),
+  };
+}
+
+function escapeVCardField(value = '') {
+  return String(value || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/([,;\\])/g, '\\$1')
+    .trim();
+}
+
+/**
+ * Gera arquivo vCard 3.0 (.vcf) com os contatos da agenda unificada para importar no celular / Google Contacts
+ * da nova instancia Evolution ("Plataforma Isaac" / Suporte Lynx).
+ */
+export async function buildSuperAdminContactsVcf({ onlyLegacy = false } = {}) {
+  await hydrateEvolutionConfigFromDb().catch(() => {});
+  const cfg = getEvoApiCfg();
+  const { data: allRows } = await fetchAllWhatsappContacts(10000);
+
+  let currentInstanceJids = new Set();
+  if (onlyLegacy) {
+    try {
+      const evoList = await evolutionPostJson(
+        `/chat/findContacts/${encodeURIComponent(cfg.instanceName)}`,
+        { where: {} },
+        12000
+      );
+      if (Array.isArray(evoList)) {
+        for (const item of evoList) {
+          const j = String(item?.remoteJid || '').trim();
+          if (j.endsWith('@s.whatsapp.net')) currentInstanceJids.add(j);
+        }
+      }
+    } catch {
+      currentInstanceJids = new Set();
+    }
+  }
+
+  const filtered = (allRows || []).filter((c) => {
+    const jid = String(c?.jid || '').trim();
+    if (!jid.endsWith('@s.whatsapp.net') || jid === cfg.instanceJid) return false;
+    if (onlyLegacy && currentInstanceJids.has(jid)) return false;
+    const digits = String(c?.phone_digits || jid.split('@')[0]).replace(/\D/g, '');
+    return digits.length >= 8;
+  });
+
+  const vcards = filtered.map((c) => {
+    const digits = String(c?.phone_digits || c.jid.split('@')[0]).replace(/\D/g, '');
+    const identity = resolveContactIdentity(c);
+    const displayName =
+      identity.displayName || c.push_name || c.app_full_name || `+${digits}`;
+    const safeName = escapeVCardField(displayName);
+    const tags = [
+      'Plataforma ISAAC',
+      c.is_registered_user ? 'Usuario do App' : 'Contato WhatsApp',
+      onlyLegacy ? 'Instancia anterior ISAAC' : null,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    return [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      `FN:${safeName}`,
+      `N:;${safeName};;;`,
+      `TEL;TYPE=CELL;TYPE=WA:+${digits}`,
+      c.app_email ? `EMAIL:${escapeVCardField(c.app_email)}` : null,
+      `NOTE:${escapeVCardField(tags)}`,
+      'END:VCARD',
+    ]
+      .filter(Boolean)
+      .join('\r\n');
+  });
+
+  return {
+    filename: onlyLegacy
+      ? 'contatos-instancia-anterior-isaac.vcf'
+      : 'contatos-plataforma-isaac-completo.vcf',
+    count: vcards.length,
+    vcfContent: vcards.join('\r\n') + (vcards.length ? '\r\n' : ''),
   };
 }
