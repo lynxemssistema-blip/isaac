@@ -1152,6 +1152,37 @@ export async function deleteProjectTask(id) {
   return { success: true };
 }
 
+export async function createProjectTaskComment(taskId, { content, category = 'atualizacao', author_name } = {}) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/project/tasks/${taskId}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, category, author_name }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Falha ao adicionar comentário na atividade.');
+  return data;
+}
+
+export async function updateProjectTaskComment(taskId, commentId, { content, category } = {}) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/project/tasks/${taskId}/comments/${commentId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, category }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Falha ao atualizar comentário.');
+  return data;
+}
+
+export async function deleteProjectTaskComment(taskId, commentId) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/project/tasks/${taskId}/comments/${commentId}`, {
+    method: 'DELETE',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Falha ao excluir comentário.');
+  return data;
+}
+
 export async function triggerTaskReminder(taskId) {
   const res = await authFetch(`${BACKEND_URL}/api/admin/project/tasks/${taskId}/notify`, {
     method: 'POST',
