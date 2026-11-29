@@ -55,12 +55,13 @@
       (function() {
         try {
           var root = document.documentElement;
-          ['indigo', 'emerald', 'terracotta'].forEach(function(id) {
+          var valid = ['indigo', 'emerald', 'gold', 'terracotta'];
+          var saved = localStorage.getItem('isaac_app_theme') || localStorage.getItem('izaque_app_theme') || 'gold';
+          var active = valid.indexOf(saved) !== -1 ? saved : 'gold';
+          valid.forEach(function(id) {
             root.classList.remove('theme-' + id);
           });
-          root.classList.add('dark', 'theme-gold');
-          localStorage.setItem('isaac_app_theme', 'gold');
-          localStorage.setItem('izaque_app_theme', 'gold');
+          root.classList.add('dark', 'theme-' + active);
         } catch (e) {}
       })();
     </script>

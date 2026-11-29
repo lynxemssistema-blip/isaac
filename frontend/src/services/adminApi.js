@@ -1739,6 +1739,33 @@ export async function deleteAdminWhatsappCustomTemplateApi(id) {
   return data;
 }
 
+export async function uploadAdminOutreachInviteImageApi(payload) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/whatsapp/outreach/images`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao enviar nova imagem de convite.');
+  }
+  return data;
+}
+
+export async function deleteAdminOutreachInviteImageApi(imageId) {
+  const res = await authFetch(
+    `${BACKEND_URL}/api/admin/whatsapp/outreach/images/${encodeURIComponent(imageId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao excluir imagem de convite.');
+  }
+  return data;
+}
+
 export async function updateAdminWhatsappContactNameApi(contactId, name) {
   const res = await authFetch(`${BACKEND_URL}/api/admin/whatsapp/outreach/contacts/${contactId}/name`, {
     method: 'PUT',
