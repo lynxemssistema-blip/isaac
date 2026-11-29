@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getAdminMetrics,
   getAdminUsers,
+  syncAdminUsersAvatars,
   updateUserRole,
   getAdminMemories,
   getAdminAgents,
@@ -95,6 +96,7 @@ router.get('/guided-conversations', getPublicGuidedConversations);
 
 router.get('/admin/metrics', getAdminMetrics);
 router.get('/admin/users', getAdminUsers);
+router.post('/admin/users/sync-avatars', syncAdminUsersAvatars);
 router.post('/admin/users/role', updateUserRole);
 router.post('/admin/users/status', updateUserStatus);
 router.post('/admin/users/plan', updateUserPlan);

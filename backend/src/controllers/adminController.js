@@ -14,7 +14,13 @@ import {
   sendWhatsAppTextSafe,
   resolveWhatsAppJid,
   isEvolutionEnabledInDatabase,
+  normalizeWhatsAppPhone,
+  extractComparablePhoneKey,
 } from '../services/evolutionService.js';
+import {
+  getEvolutionConfig,
+  hydrateEvolutionConfigFromDb,
+} from '../config/evolutionConfig.js';
 import {
   invalidateEdsonVoiceCache,
   normalizeGeminiVoiceId,
@@ -75,10 +81,143 @@ export async function getAdminMetrics(req, res) {
   }
 }
 
+const AVATAR_SYNC_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const avatarSyncCooldownMap = new Map();
+
+async function persistAvatarUrlToDatabase({ userId, existingContactId, avatarUrl }) {
+  if (!avatarUrl) return;
+  const nowIso = new Date().toISOString();
+  if (userId) {
+    try {
+      await supabaseAdmin
+        .from('izaque_profiles')
+        .update({ avatar_url: avatarUrl, updated_at: nowIso })
+        .eq('id', userId);
+    } catch {
+      // noop
+    }
+  }
+  if (existingContactId) {
+    try {
+      await supabaseAdmin
+        .from('izaque_whatsapp_contacts')
+        .update({ profile_pic_url: avatarUrl, updated_at: nowIso })
+        .eq('id', existingContactId);
+    } catch {
+      // noop
+    }
+  }
+}
+
+async function resolveAndPersistEvolutionAvatar({
+  userId = null,
+  phone = '',
+  whatsappJid = '',
+  existingContactId = null,
+  force = false,
+} = {}) {
+  const rawTarget = String(whatsappJid || phone || '').trim();
+  const digits = normalizeWhatsAppPhone(rawTarget.split('@')[0]);
+  if (!digits || digits.length < 8) return null;
+
+  const cooldownKey = `${userId || 'no-user'}:${digits}`;
+  const lastTry = avatarSyncCooldownMap.get(cooldownKey) || 0;
+  if (!force && Date.now() - lastTry < AVATAR_SYNC_COOLDOWN_MS) {
+    return null;
+  }
+  avatarSyncCooldownMap.set(cooldownKey, Date.now());
+
+  try {
+    await hydrateEvolutionConfigFromDb().catch(() => {});
+    const cfg = getEvolutionConfig();
+    if (!cfg.apiKey || !cfg.instanceName) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    let evoPicUrl = '';
+    try {
+      const resp = await fetch(
+        `${cfg.baseUrl}/chat/fetchProfilePictureUrl/${encodeURIComponent(cfg.instanceName)}`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: cfg.apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ number: digits }),
+          signal: controller.signal,
+        }
+      );
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        evoPicUrl = String(data?.profilePictureUrl || data?.wpiUrl || '').trim();
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!evoPicUrl || !/^https?:\/\//i.test(evoPicUrl)) return null;
+
+    let finalUrl = evoPicUrl;
+    try {
+      const imgCtrl = new AbortController();
+      const imgTimer = setTimeout(() => imgCtrl.abort(), 4500);
+      const imgResp = await fetch(evoPicUrl, { signal: imgCtrl.signal }).finally(() =>
+        clearTimeout(imgTimer)
+      );
+      if (imgResp.ok) {
+        const contentType = imgResp.headers.get('content-type') || 'image/jpeg';
+        const arrayBuf = await imgResp.arrayBuffer();
+        if (arrayBuf.byteLength > 200) {
+          const ext = contentType.includes('png')
+            ? 'png'
+            : contentType.includes('webp')
+            ? 'webp'
+            : 'jpg';
+          const filePath = `evolution-avatars/${userId || digits}.${ext}`;
+          const { error: uploadErr } = await supabaseAdmin.storage
+            .from('avatars')
+            .upload(filePath, Buffer.from(arrayBuf), {
+              contentType,
+              upsert: true,
+            });
+          if (!uploadErr) {
+            const { data: pub } = supabaseAdmin.storage.from('avatars').getPublicUrl(filePath);
+            if (pub?.publicUrl) finalUrl = pub.publicUrl;
+          }
+        }
+      }
+    } catch {
+      // Mantém evoPicUrl direta caso upload falhe
+    }
+
+    await persistAvatarUrlToDatabase({
+      userId,
+      existingContactId,
+      avatarUrl: finalUrl,
+    });
+
+    return finalUrl;
+  } catch {
+    return null;
+  }
+}
+
+async function runWithConcurrency(items, worker, concurrency = 4) {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await worker(items[idx], idx).catch(() => {});
+    }
+  });
+  await Promise.all(workers);
+}
+
 // 2. Listar todos os usuários com perfis + inscritos da ficha simples (/inscricao)
 export async function getAdminUsers(req, res) {
   try {
-    const [profilesRes, inscriptionsRes] = await Promise.all([
+    const [profilesRes, inscriptionsRes, authListRes, lastMsgsRes, contactsRes] = await Promise.all([
       supabaseAdmin
         .from('izaque_profiles')
         .select('*')
@@ -87,30 +226,175 @@ export async function getAdminUsers(req, res) {
         .from('izaque_inscriptions')
         .select('*')
         .order('created_at', { ascending: false }),
+      supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch(() => ({ data: { users: [] } })),
+      supabaseAdmin
+        .from('izaque_messages')
+        .select('user_id, created_at')
+        .order('created_at', { ascending: false })
+        .limit(5000),
+      supabaseAdmin
+        .from('izaque_whatsapp_contacts')
+        .select('id, app_user_id, app_email, jid, phone_digits, comparable_phone, profile_pic_url')
+        .limit(5000),
     ]);
 
     if (profilesRes.error) throw profilesRes.error;
 
-    const appUsers = (profilesRes.data || []).map((u) => ({
-      ...u,
-      account_type: 'app',
-      is_inscription: false,
-    }));
+    const authLastSignInMap = new Map();
+    for (const au of authListRes?.data?.users || []) {
+      if (au?.id && au?.last_sign_in_at) {
+        authLastSignInMap.set(au.id, au.last_sign_in_at);
+      }
+    }
 
-    const inscriptionUsers = (inscriptionsRes.data || []).map((i) => ({
-      id: i.id,
-      full_name: i.full_name,
-      email: i.email || null,
-      phone: i.phone || null,
-      notes: i.notes || null,
-      is_active: i.is_active !== false,
-      role: 'inscrito',
-      plan_id: null,
-      account_type: 'inscricao',
-      is_inscription: true,
-      created_at: i.created_at,
-      updated_at: i.updated_at,
-    }));
+    const lastAppMsgMap = new Map();
+    for (const m of lastMsgsRes?.data || []) {
+      if (m?.user_id && m?.created_at && !lastAppMsgMap.has(m.user_id)) {
+        lastAppMsgMap.set(m.user_id, m.created_at);
+      }
+    }
+
+    const contactByUserId = new Map();
+    const contactByEmail = new Map();
+    const contactByCompPhone = new Map();
+    for (const c of contactsRes?.data || []) {
+      if (c.app_user_id) contactByUserId.set(c.app_user_id, c);
+      if (c.app_email) contactByEmail.set(String(c.app_email).trim().toLowerCase(), c);
+      const comp = c.comparable_phone || extractComparablePhoneKey(c.jid || c.phone_digits || '');
+      if (comp) contactByCompPhone.set(comp, c);
+    }
+
+    const findContactForUser = (u) => {
+      if (u.id && contactByUserId.has(u.id)) return contactByUserId.get(u.id);
+      const mail = String(u.email || '').trim().toLowerCase();
+      if (mail && contactByEmail.has(mail)) return contactByEmail.get(mail);
+      const comp = extractComparablePhoneKey(u.whatsapp_jid || u.phone || '');
+      if (comp && contactByCompPhone.has(comp)) return contactByCompPhone.get(comp);
+      return null;
+    };
+
+    const pickLatestTimestamp = (...candidates) => {
+      let bestIso = null;
+      let bestMs = 0;
+      for (const c of candidates) {
+        if (!c?.iso) continue;
+        const ms = new Date(c.iso).getTime();
+        if (Number.isFinite(ms) && ms > bestMs) {
+          bestMs = ms;
+          bestIso = c.iso;
+        }
+      }
+      return bestIso;
+    };
+
+    const pendingAvatarQueue = [];
+
+    const appUsers = (profilesRes.data || []).map((u) => {
+      const contact = findContactForUser(u);
+      const lastAppMsgAt = lastAppMsgMap.get(u.id) || null;
+      const lastWaAt = u.last_whatsapp_inbound_at || null;
+
+      let lastInteractionAt = null;
+      let lastInteractionChannel = null;
+      const appMsgMs = lastAppMsgAt ? new Date(lastAppMsgAt).getTime() : 0;
+      const waMsgMs = lastWaAt ? new Date(lastWaAt).getTime() : 0;
+      if (appMsgMs >= waMsgMs && appMsgMs > 0) {
+        lastInteractionAt = lastAppMsgAt;
+        lastInteractionChannel = 'App';
+      } else if (waMsgMs > 0) {
+        lastInteractionAt = lastWaAt;
+        lastInteractionChannel = 'WhatsApp';
+      }
+
+      const lastAppAccessAt = pickLatestTimestamp(
+        { iso: authLastSignInMap.get(u.id) || null },
+        { iso: u.preferences?.last_app_access_at || null },
+        { iso: lastAppMsgAt }
+      );
+
+      let resolvedAvatar = u.avatar_url || null;
+      if (!resolvedAvatar && contact?.profile_pic_url) {
+        resolvedAvatar = contact.profile_pic_url;
+        void persistAvatarUrlToDatabase({
+          userId: u.id,
+          existingContactId: null,
+          avatarUrl: resolvedAvatar,
+        });
+      }
+
+      const row = {
+        ...u,
+        avatar_url: resolvedAvatar,
+        account_type: 'app',
+        is_inscription: false,
+        last_isaac_interaction_at: lastInteractionAt,
+        last_isaac_interaction_channel: lastInteractionChannel,
+        last_app_access_at: lastAppAccessAt,
+      };
+
+      if (!row.avatar_url && (u.phone || u.whatsapp_jid || contact?.jid) && pendingAvatarQueue.length < 12) {
+        pendingAvatarQueue.push({
+          row,
+          userId: u.id,
+          phone: u.phone || contact?.phone_digits || '',
+          whatsappJid: u.whatsapp_jid || contact?.jid || '',
+          existingContactId: contact?.id || null,
+        });
+      }
+
+      return row;
+    });
+
+    const inscriptionUsers = (inscriptionsRes.data || []).map((i) => {
+      const contact = findContactForUser(i);
+      const row = {
+        id: i.id,
+        full_name: i.full_name,
+        email: i.email || null,
+        phone: i.phone || null,
+        avatar_url: contact?.profile_pic_url || null,
+        notes: i.notes || null,
+        is_active: i.is_active !== false,
+        role: 'inscrito',
+        plan_id: null,
+        account_type: 'inscricao',
+        is_inscription: true,
+        last_isaac_interaction_at: null,
+        last_isaac_interaction_channel: null,
+        last_app_access_at: null,
+        created_at: i.created_at,
+        updated_at: i.updated_at,
+      };
+      if (!row.avatar_url && (i.phone || contact?.jid) && pendingAvatarQueue.length < 12) {
+        pendingAvatarQueue.push({
+          row,
+          userId: null,
+          phone: i.phone || contact?.phone_digits || '',
+          whatsappJid: contact?.jid || '',
+          existingContactId: contact?.id || null,
+        });
+      }
+      return row;
+    });
+
+    if (pendingAvatarQueue.length > 0) {
+      await runWithConcurrency(
+        pendingAvatarQueue,
+        async (item) => {
+          const url = await resolveAndPersistEvolutionAvatar({
+            userId: item.userId,
+            phone: item.phone,
+            whatsappJid: item.whatsappJid,
+            existingContactId: item.existingContactId,
+            force: false,
+          });
+          if (url) {
+            item.row.avatar_url = url;
+          }
+        },
+        4
+      );
+    }
 
     const unified = [...appUsers, ...inscriptionUsers].sort(
       (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
@@ -120,6 +404,75 @@ export async function getAdminUsers(req, res) {
   } catch (error) {
     console.error('❌ Erro ao listar usuários:', error);
     res.status(500).json({ error: 'Erro ao listar usuários.' });
+  }
+}
+
+// 2B. Sincronização manual/forçada de fotos da Evolution API para usuários sem avatar no cadastro
+export async function syncAdminUsersAvatars(req, res) {
+  try {
+    const [profilesRes, contactsRes] = await Promise.all([
+      supabaseAdmin.from('izaque_profiles').select('id, email, phone, whatsapp_jid, avatar_url'),
+      supabaseAdmin
+        .from('izaque_whatsapp_contacts')
+        .select('id, app_user_id, app_email, jid, phone_digits, comparable_phone, profile_pic_url')
+        .limit(5000),
+    ]);
+    if (profilesRes.error) throw profilesRes.error;
+
+    const contactByUserId = new Map();
+    const contactByEmail = new Map();
+    const contactByCompPhone = new Map();
+    for (const c of contactsRes?.data || []) {
+      if (c.app_user_id) contactByUserId.set(c.app_user_id, c);
+      if (c.app_email) contactByEmail.set(String(c.app_email).trim().toLowerCase(), c);
+      const comp = c.comparable_phone || extractComparablePhoneKey(c.jid || c.phone_digits || '');
+      if (comp) contactByCompPhone.set(comp, c);
+    }
+
+    const targets = [];
+    for (const u of profilesRes.data || []) {
+      const mail = String(u.email || '').trim().toLowerCase();
+      const comp = extractComparablePhoneKey(u.whatsapp_jid || u.phone || '');
+      const contact =
+        contactByUserId.get(u.id) ||
+        (mail ? contactByEmail.get(mail) : null) ||
+        (comp ? contactByCompPhone.get(comp) : null) ||
+        null;
+
+      const needsFetch = !u.avatar_url || String(u.avatar_url).includes('pps.whatsapp.net');
+      if (needsFetch && (u.phone || u.whatsapp_jid || contact?.jid)) {
+        targets.push({
+          userId: u.id,
+          phone: u.phone || contact?.phone_digits || '',
+          whatsappJid: u.whatsapp_jid || contact?.jid || '',
+          existingContactId: contact?.id || null,
+        });
+      }
+    }
+
+    let updated = 0;
+    let failed = 0;
+    await runWithConcurrency(
+      targets,
+      async (t) => {
+        const url = await resolveAndPersistEvolutionAvatar({
+          ...t,
+          force: true,
+        });
+        if (url) updated += 1;
+        else failed += 1;
+      },
+      4
+    );
+
+    res.status(200).json({
+      checked: targets.length,
+      updated,
+      failed,
+    });
+  } catch (error) {
+    console.error('❌ Erro ao sincronizar fotos via Evolution:', error);
+    res.status(500).json({ error: 'Erro ao sincronizar fotos via Evolution.' });
   }
 }
 

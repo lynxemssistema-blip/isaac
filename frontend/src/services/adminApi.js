@@ -69,6 +69,18 @@ export async function fetchAdminUsers() {
   }
 }
 
+export async function syncAdminUsersAvatarsApi() {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/users/sync-avatars`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Falha ao sincronizar fotos via Evolution API.');
+  }
+  return await res.json();
+}
+
 export async function updateRole(userId, role) {
   try {
     const res = await authFetch(`${BACKEND_URL}/api/admin/users/role`, {
