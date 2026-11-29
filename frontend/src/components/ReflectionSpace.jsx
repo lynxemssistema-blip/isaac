@@ -793,7 +793,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
 
   const handleSelectSession = async (sessionId) => {
     if (sessionId === activeSessionId || !user?.id) {
-      setIsSessionsDrawerOpen(false);
+      if (!isDocked) setIsSessionsDrawerOpen(false);
       return;
     }
 
@@ -805,7 +805,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
       setShowScrollBottomPill(false);
       setActiveSessionId(sessionId);
       localStorage.setItem('izaque_active_session_id', sessionId);
-      setIsSessionsDrawerOpen(false);
+      if (!isDocked) setIsSessionsDrawerOpen(false);
 
       const sessionObj = sessions.find((s) => s.id === sessionId);
       const matchedGuided = guidedConversations.find(
@@ -858,7 +858,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
             knowledgeApplied: 0,
           },
         ]);
-        setIsSessionsDrawerOpen(false);
+        if (!isDocked) setIsSessionsDrawerOpen(false);
       }
     } catch (err) {
       console.error('Erro ao criar sessão:', err);
@@ -872,7 +872,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
     setIsCreatingSession(true);
 
     try {
-      setIsSessionsDrawerOpen(false);
+      if (!isDocked) setIsSessionsDrawerOpen(false);
 
       if (guided.agent_slug && activeAgents.length > 0) {
         const targetAgent = activeAgents.find((a) => a.slug === guided.agent_slug);
