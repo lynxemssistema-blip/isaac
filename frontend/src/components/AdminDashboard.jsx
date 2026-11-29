@@ -568,11 +568,6 @@ export default function AdminDashboard({ currentUser }) {
           icon: MessageSquare,
           badge: feedbacks.length,
         },
-        {
-          id: 'pdf_campaigns',
-          label: 'Links & PDFs de Cadastro',
-          icon: FileText,
-        },
       ],
     },
     {

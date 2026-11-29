@@ -34,7 +34,12 @@ export default function Navbar({
 
   const [currentTheme, setCurrentTheme] = useState(() => getCurrentTheme());
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [avatarImgError, setAvatarImgError] = useState(false);
   const themeBtnRef = useRef(null);
+
+  useEffect(() => {
+    setAvatarImgError(false);
+  }, [profile?.avatar_url]);
 
   useEffect(() => {
     const handleThemeEvent = (e) => {
@@ -273,10 +278,11 @@ export default function Navbar({
                 className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1 rounded-2xl hover:bg-stone-200/60 dark:hover:bg-slate-800 transition text-left"
               >
                 <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-teal-700/10 dark:bg-teal-500/20 border border-teal-700/20 dark:border-teal-500/30 overflow-hidden flex items-center justify-center text-teal-800 dark:text-teal-300 font-serif text-xs font-semibold shrink-0">
-                  {profile?.avatar_url ? (
+                  {profile?.avatar_url && !avatarImgError ? (
                     <img
                       src={profile.avatar_url}
                       alt="Avatar"
+                      onError={() => setAvatarImgError(true)}
                       className="w-full h-full object-cover"
                     />
                   ) : (
