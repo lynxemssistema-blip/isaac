@@ -2915,6 +2915,110 @@ export async function testAdminAiEngine(req, res) {
   }
 }
 
+const DEFAULT_AGENT_RESPONSE_STYLES = [
+  { id: 'objetivo', label: 'Objetivo', desc: 'Direto e prático', value: 0.3 },
+  { id: 'equilibrado', label: 'Equilibrado', desc: 'Natural e claro', value: 0.6 },
+  { id: 'criativo', label: 'Criativo', desc: 'Mais reflexivo', value: 0.85 },
+];
+
+function sanitizeAgentStylesList(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    return DEFAULT_AGENT_RESPONSE_STYLES;
+  }
+  const seenIds = new Set();
+  const sanitized = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i] || {};
+    const label = String(item.label || '').trim().slice(0, 50);
+    if (!label) continue;
+    const desc = String(item.desc || '').trim().slice(0, 90);
+    const numVal = Number(item.value);
+    const clamped = Number.isFinite(numVal)
+      ? Math.max(0.1, Math.min(1.0, Math.round(numVal * 100) / 100))
+      : 0.6;
+    let id = String(item.id || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+    if (!id || seenIds.has(id)) {
+      id = `estilo-${Date.now()}-${i}`;
+    }
+    seenIds.add(id);
+    sanitized.push({ id, label, desc, value: clamped });
+  }
+  return sanitized.length > 0 ? sanitized : DEFAULT_AGENT_RESPONSE_STYLES;
+}
+
+/**
+ * 65. Listar estilos de resposta personalizáveis para Agentes
+ * GET /api/admin/agent-styles
+ */
+export async function getAdminAgentStyles(req, res) {
+  try {
+    const superAdminEmail = (process.env.SUPERADMIN_EMAIL || 'edsonmanoel2012@gmail.com')
+      .trim()
+      .toLowerCase();
+    const { data: edsonRow, error } = await supabaseAdmin
+      .from('izaque_profiles')
+      .select('preferences')
+      .eq('email', superAdminEmail)
+      .maybeSingle();
+
+    if (error && error.code !== 'PGRST116') throw error;
+    const saved = edsonRow?.preferences?.agent_response_styles;
+    const styles = sanitizeAgentStylesList(saved);
+    res.status(200).json({ styles });
+  } catch (error) {
+    console.error('❌ Erro ao buscar estilos dos agentes:', error.message);
+    res.status(200).json({ styles: DEFAULT_AGENT_RESPONSE_STYLES });
+  }
+}
+
+/**
+ * 66. Salvar/editar lista ilimitada de estilos de resposta dos Agentes
+ * PUT /api/admin/agent-styles
+ */
+export async function updateAdminAgentStyles(req, res) {
+  try {
+    const styles = sanitizeAgentStylesList(req.body?.styles);
+    const superAdminEmail = (process.env.SUPERADMIN_EMAIL || 'edsonmanoel2012@gmail.com')
+      .trim()
+      .toLowerCase();
+
+    const { data: edsonRow, error: fetchErr } = await supabaseAdmin
+      .from('izaque_profiles')
+      .select('id, preferences')
+      .eq('email', superAdminEmail)
+      .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!edsonRow?.id) {
+      return res.status(404).json({ error: 'Perfil master não encontrado.' });
+    }
+
+    const mergedPrefs = {
+      ...(edsonRow.preferences || {}),
+      agent_response_styles: styles,
+    };
+
+    const { error: updErr } = await supabaseAdmin
+      .from('izaque_profiles')
+      .update({
+        preferences: mergedPrefs,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', edsonRow.id);
+
+    if (updErr) throw updErr;
+    res.status(200).json({ success: true, styles });
+  } catch (error) {
+    console.error('❌ Erro ao salvar estilos dos agentes:', error.message);
+    res.status(500).json({ error: 'Falha ao salvar estilos de resposta.' });
+  }
+}
+
 
 
 

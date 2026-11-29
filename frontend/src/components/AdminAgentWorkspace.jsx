@@ -17,15 +17,14 @@ import {
   X,
   Power,
   Bot,
+  ChevronsUpDown,
 } from 'lucide-react';
-import { updateAgent, deleteAgent } from '../services/adminApi';
+import { updateAgent, deleteAgent, fetchAdminAgentStyles } from '../services/adminApi';
 import AgentKnowledgeManager from './AgentKnowledgeManager';
-
-const STYLE_PRESETS = [
-  { id: 'objetivo', label: 'Objetivo', value: 0.3, desc: 'Direto e prático' },
-  { id: 'equilibrado', label: 'Equilibrado', value: 0.6, desc: 'Natural e claro' },
-  { id: 'criativo', label: 'Criativo', value: 0.85, desc: 'Mais reflexivo' },
-];
+import AgentStyleSelector, {
+  readCachedAgentStyles,
+  writeCachedAgentStyles,
+} from './AgentStyleSelector';
 
 const SPECIALTY_SUGGESTIONS = [
   'Mentalidade',
@@ -49,16 +48,10 @@ const PROMPT_HELPER_CHIPS = [
   },
   {
     label: '+ Sem listas/emojis',
-    snippet: 'Nunca use listas com marcadores, numeração ou emojis; fale em parágrafos fluidos com reticências (...) para pausas naturais.',
+    snippet:
+      'Nunca use listas com marcadores, numeração ou emojis; fale em parágrafos fluidos com reticências (...) para pausas naturais.',
   },
 ];
-
-function nearestStylePreset(temp) {
-  const num = Number(temp ?? 0.6);
-  return STYLE_PRESETS.reduce((best, curr) =>
-    Math.abs(curr.value - num) < Math.abs(best.value - num) ? curr : best
-  ).value;
-}
 
 export default function AdminAgentWorkspace({
   agents = [],
@@ -69,10 +62,26 @@ export default function AdminAgentWorkspace({
   onShowFeedback,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [subTab, setSubTab] = useState('profile'); // 'profile' | 'questions' | 'files'
+  const [agentStyles, setAgentStyles] = useState(() => readCachedAgentStyles());
+  const [openSections, setOpenSections] = useState({
+    profile: true,
+    questions: true,
+    files: true,
+  });
   const [docsCount, setDocsCount] = useState(0);
 
-  // Estado da aba Perfil & Instruções
+  useEffect(() => {
+    fetchAdminAgentStyles()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setAgentStyles(list);
+          writeCachedAgentStyles(list);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Estado da seção Perfil & Instruções
   const [nameDraft, setNameDraft] = useState('');
   const [typeDraft, setTypeDraft] = useState('');
   const [promptDraft, setPromptDraft] = useState('');
@@ -80,7 +89,7 @@ export default function AdminAgentWorkspace({
   const [savingProfile, setSavingProfile] = useState(false);
   const [togglingActive, setTogglingActive] = useState(false);
 
-  // Estado da aba Perguntas Prontas (auto-save imediato)
+  // Estado da seção Perguntas Prontas (auto-save imediato)
   const [questions, setQuestions] = useState([]);
   const [newQText, setNewQText] = useState('');
   const [newQCat, setNewQCat] = useState('');
@@ -108,12 +117,22 @@ export default function AdminAgentWorkspace({
     setDocsCount(0);
   }, [selectedAgent?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Mantém perguntas atualizadas se a lista externa atualizar sem perder estado
+  // Mantém perguntas atualizadas quando a lista externa recarregar
   useEffect(() => {
     if (selectedAgent && Array.isArray(selectedAgent.starter_questions)) {
       setQuestions(selectedAgent.starter_questions);
     }
   }, [selectedAgent?.starter_questions]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleSection = (key) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const allExpanded = openSections.profile && openSections.questions && openSections.files;
+  const toggleAllSections = () => {
+    const next = !allExpanded;
+    setOpenSections({ profile: next, questions: next, files: next });
+  };
 
   const filteredAgents = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -274,10 +293,8 @@ export default function AdminAgentWorkspace({
     });
   };
 
-  const activePresetValue = nearestStylePreset(tempDraft);
-
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* COLUNA ESQUERDA: LISTA SIMPLES DE AGENTES */}
       <div className="lg:col-span-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -305,7 +322,7 @@ export default function AdminAgentWorkspace({
           />
         </div>
 
-        <div className="space-y-2 max-h-[680px] overflow-y-auto pr-0.5">
+        <div className="space-y-2 max-h-[760px] overflow-y-auto pr-0.5">
           {filteredAgents.map((ag) => {
             const isSel = selectedAgent?.id === ag.id;
             const isActive = ag.is_active !== false;
@@ -366,31 +383,31 @@ export default function AdminAgentWorkspace({
         </div>
       </div>
 
-      {/* COLUNA DIREITA: WORKSPACE SIMPLIFICADO EM 3 SUB-ABAS */}
-      <div className="lg:col-span-8">
+      {/* COLUNA DIREITA: UMA ÚNICA ABA COM 3 SEÇÕES SEPARADAS RECOLHÍVEIS */}
+      <div className="lg:col-span-8 space-y-4">
         {!selectedAgent ? (
           <div className="p-10 rounded-3xl bg-white dark:bg-slate-800/80 border border-stone-200 dark:border-slate-700 text-center text-xs text-stone-500">
             Selecione um agente ao lado ou clique em <strong>+ Novo Agente</strong>.
           </div>
         ) : (
-          <div className="rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700 shadow-sm overflow-hidden">
-            {/* CABEÇALHO DO AGENTE + INTERRUPTOR ATIVO + SUB-ABAS */}
-            <div className="p-5 sm:p-6 border-b border-stone-200 dark:border-slate-700/80 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
-                    <Bot className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base sm:text-lg font-serif font-semibold text-stone-900 dark:text-stone-50 truncate">
-                      {selectedAgent.name}
-                    </h3>
-                    <div className="text-[11px] text-stone-500 dark:text-slate-400">
-                      Identificador: <span className="font-mono">{selectedAgent.slug}</span>
-                    </div>
+          <>
+            {/* CARD TOPO DO AGENTE + CONTROLE RECOLHER/EXPANDIR TUDO */}
+            <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Bot className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-serif font-semibold text-stone-900 dark:text-stone-50 truncate">
+                    {selectedAgent.name}
+                  </h3>
+                  <div className="text-[11px] text-stone-500 dark:text-slate-400">
+                    Identificador: <span className="font-mono">{selectedAgent.slug}</span>
                   </div>
                 </div>
+              </div>
 
+              <div className="flex flex-wrap items-center gap-2">
                 {selectedAgent.slug !== 'izaque-master' && selectedAgent.slug !== 'isaac-master' && (
                   <button
                     type="button"
@@ -406,58 +423,63 @@ export default function AdminAgentWorkspace({
                     <span>{selectedAgent.is_active !== false ? 'Agente Ativo' : 'Agente Pausado'}</span>
                   </button>
                 )}
-              </div>
-
-              {/* 3 SUB-ABAS LIMPAS */}
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-stone-100 dark:bg-slate-900 border border-stone-200 dark:border-slate-700">
-                <button
-                  type="button"
-                  onClick={() => setSubTab('profile')}
-                  className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    subTab === 'profile'
-                      ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
-                      : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Sliders className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Perfil &amp; Instruções</span>
-                </button>
 
                 <button
                   type="button"
-                  onClick={() => setSubTab('questions')}
-                  className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    subTab === 'questions'
-                      ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
-                      : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
-                  }`}
+                  onClick={toggleAllSections}
+                  className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-slate-900 hover:bg-stone-200 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 text-xs font-semibold text-stone-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer transition"
                 >
-                  <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Perguntas ({questions.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSubTab('files')}
-                  className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    subTab === 'files'
-                      ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
-                      : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">
-                    Arquivos {docsCount > 0 ? `(${docsCount})` : ''}
-                  </span>
+                  <ChevronsUpDown className="w-3.5 h-3.5 text-teal-500" />
+                  <span>{allExpanded ? 'Recolher tudo' : 'Expandir tudo'}</span>
                 </button>
               </div>
             </div>
 
-            {/* CONTEÚDO DA SUB-ABA SELECIONADA */}
-            <div className="p-5 sm:p-6">
-              {/* SUB-ABA 1: PERFIL & INSTRUÇÕES */}
-              {subTab === 'profile' && (
-                <form onSubmit={handleSaveProfile} className="space-y-4">
+            {/* SEÇÃO 1: PERFIL & INSTRUÇÕES (RECOLHÍVEL) */}
+            <section className="rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700 shadow-sm overflow-hidden">
+              <button
+                type="button"
+                onClick={() => toggleSection('profile')}
+                aria-expanded={openSections.profile}
+                className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-stone-50/70 dark:hover:bg-slate-800/70 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-teal-700/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <Sliders className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-serif font-semibold text-stone-900 dark:text-stone-50">
+                      1. Perfil &amp; Instruções
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400 truncate">
+                      Nome, especialidade, personalidade e estilo das respostas
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                      isProfileDirty
+                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/40'
+                        : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                    }`}
+                  >
+                    {isProfileDirty ? 'Alterações pendentes' : 'Salvo'}
+                  </span>
+                  {openSections.profile ? (
+                    <ChevronUp className="w-4 h-4 text-stone-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-stone-400" />
+                  )}
+                </div>
+              </button>
+
+              {openSections.profile && (
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="p-5 sm:p-6 pt-4 border-t border-stone-200 dark:border-slate-700/70 space-y-4"
+                >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 dark:text-slate-200 mb-1">
@@ -513,7 +535,7 @@ export default function AdminAgentWorkspace({
                     </div>
 
                     <textarea
-                      rows={6}
+                      rows={5}
                       required
                       value={promptDraft}
                       onChange={(e) => setPromptDraft(e.target.value)}
@@ -522,40 +544,14 @@ export default function AdminAgentWorkspace({
                     />
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between text-xs font-semibold text-stone-700 dark:text-slate-200 mb-2">
-                      <span>Estilo das respostas</span>
-                      <span className="text-[11px] font-mono opacity-65">
-                        Nível: {Number(tempDraft).toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {STYLE_PRESETS.map((preset) => {
-                        const isSelected = activePresetValue === preset.value;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => setTempDraft(preset.value)}
-                            className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-teal-600/15 border-teal-500 text-teal-800 dark:text-teal-200'
-                                : 'bg-stone-50 dark:bg-slate-900 border-stone-200 dark:border-slate-700 text-stone-600 dark:text-slate-300 hover:border-teal-500/40'
-                            }`}
-                          >
-                            <div className="text-xs font-bold">{preset.label}</div>
-                            <div className="text-[10.5px] opacity-75">{preset.desc}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <AgentStyleSelector
+                    value={tempDraft}
+                    onChange={(val) => setTempDraft(val)}
+                    styles={agentStyles}
+                    onStylesChange={setAgentStyles}
+                  />
 
-                  <div className="pt-2 flex items-center justify-between gap-3">
-                    <span className="text-[11px] text-stone-400">
-                      {isProfileDirty ? 'Há alterações não salvas.' : 'Tudo salvo.'}
-                    </span>
-
+                  <div className="pt-1 flex items-center justify-end gap-3">
                     <button
                       type="submit"
                       disabled={savingProfile || !isProfileDirty}
@@ -571,37 +567,69 @@ export default function AdminAgentWorkspace({
                   </div>
                 </form>
               )}
+            </section>
 
-              {/* SUB-ABA 2: PERGUNTAS PRONTAS (AUTO-SAVE INSTANTÂNEO) */}
-              {subTab === 'questions' && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-stone-600 dark:text-slate-300">
-                      Adicione, edite ou reordene perguntas. <strong>Salva automaticamente</strong> a cada ação.
+            {/* SEÇÃO 2: PERGUNTAS PRONTAS (RECOLHÍVEL + AUTO-SAVE) */}
+            <section className="rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700 shadow-sm overflow-hidden">
+              <button
+                type="button"
+                onClick={() => toggleSection('questions')}
+                aria-expanded={openSections.questions}
+                className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-stone-50/70 dark:hover:bg-slate-800/70 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-teal-700/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <HelpCircle className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-serif font-semibold text-stone-900 dark:text-stone-50">
+                      2. Perguntas Prontas
                     </div>
-                    <div className="flex items-center gap-2">
-                      {questionSaveStatus === 'saving' && (
-                        <span className="text-[11px] text-amber-400 flex items-center gap-1">
-                          <Loader2 className="w-3 h-3 animate-spin" /> Salvando...
-                        </span>
-                      )}
-                      {questionSaveStatus === 'saved' && (
-                        <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-semibold">
-                          <Check className="w-3.5 h-3.5" /> Salvo automaticamente
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setShowBulkPaste((p) => !p)}
-                        className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-slate-900 hover:bg-stone-200 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <ListPlus className="w-3.5 h-3.5 text-teal-500" />
-                        <span>Colar várias de uma vez</span>
-                      </button>
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400 truncate">
+                      Perguntas de condução pré-configuradas (salva automaticamente)
                     </div>
                   </div>
+                </div>
 
-                  {/* ADIÇÃO RÁPIDA EM 1 LINHA */}
+                <div className="flex items-center gap-2 shrink-0">
+                  {questionSaveStatus === 'saving' && (
+                    <span className="text-[10.5px] text-amber-400 flex items-center gap-1">
+                      <Loader2 className="w-3 h-3 animate-spin" /> Salvando...
+                    </span>
+                  )}
+                  {questionSaveStatus === 'saved' && (
+                    <span className="text-[10.5px] text-emerald-400 flex items-center gap-1 font-semibold">
+                      <Check className="w-3 h-3" /> Salvo
+                    </span>
+                  )}
+                  <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30">
+                    {questions.length} cadastrada(s)
+                  </span>
+                  {openSections.questions ? (
+                    <ChevronUp className="w-4 h-4 text-stone-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-stone-400" />
+                  )}
+                </div>
+              </button>
+
+              {openSections.questions && (
+                <div className="p-5 sm:p-6 pt-4 border-t border-stone-200 dark:border-slate-700/70 space-y-4">
+                  {/* ADIÇÃO RÁPIDA EM 1 LINHA + COLAR VÁRIAS */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-stone-500 dark:text-slate-400">
+                      Clique em qualquer pergunta da lista abaixo para editar.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowBulkPaste((p) => !p)}
+                      className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-slate-900 hover:bg-stone-200 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ListPlus className="w-3.5 h-3.5 text-teal-500" />
+                      <span>Colar várias de uma vez</span>
+                    </button>
+                  </div>
+
                   <form onSubmit={handleAddSingleQuestion} className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
@@ -627,7 +655,6 @@ export default function AdminAgentWorkspace({
                     </button>
                   </form>
 
-                  {/* COLAR VÁRIAS PERGUNTAS DE UMA VEZ */}
                   {showBulkPaste && (
                     <div className="p-4 rounded-2xl bg-stone-50 dark:bg-slate-900 border border-teal-500/40 space-y-2.5">
                       <div className="flex items-center justify-between text-xs font-semibold">
@@ -647,7 +674,9 @@ export default function AdminAgentWorkspace({
                         rows={4}
                         value={bulkLines}
                         onChange={(e) => setBulkLines(e.target.value)}
-                        placeholder={'Ex:\nQual medo tem travado seu próximo passo?\nO que você faria se não tivesse receio de errar?\nQual decisão você está adiando esta semana?'}
+                        placeholder={
+                          'Ex:\nQual medo tem travado seu próximo passo?\nO que você faria se não tivesse receio de errar?\nQual decisão você está adiando esta semana?'
+                        }
                         className="w-full p-3 rounded-xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-900 dark:text-stone-100 outline-none"
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -670,10 +699,9 @@ export default function AdminAgentWorkspace({
                     </div>
                   )}
 
-                  {/* LISTA LIMPA DE PERGUNTAS */}
-                  <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
                     {questions.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-stone-400">
+                      <div className="py-6 text-center text-xs text-stone-400">
                         Nenhuma pergunta pronta cadastrada ainda. Digite uma acima e aperte Enter.
                       </div>
                     ) : (
@@ -792,17 +820,57 @@ export default function AdminAgentWorkspace({
                   </div>
                 </div>
               )}
+            </section>
 
-              {/* SUB-ABA 3: ARQUIVOS & ESTUDOS */}
-              {subTab === 'files' && (
+            {/* SEÇÃO 3: ARQUIVOS & ESTUDOS (RECOLHÍVEL) */}
+            <section className="rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700 shadow-sm overflow-hidden">
+              <button
+                type="button"
+                onClick={() => toggleSection('files')}
+                aria-expanded={openSections.files}
+                className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-stone-50/70 dark:hover:bg-slate-800/70 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-teal-700/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <BookOpen className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-serif font-semibold text-stone-900 dark:text-stone-50">
+                      3. Arquivos &amp; Estudos
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400 truncate">
+                      Envie livros/PDFs ou cole textos para a base de conhecimento do agente
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30">
+                    {docsCount} arquivo(s)
+                  </span>
+                  {openSections.files ? (
+                    <ChevronUp className="w-4 h-4 text-stone-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-stone-400" />
+                  )}
+                </div>
+              </button>
+
+              <div
+                className={
+                  openSections.files
+                    ? 'p-5 sm:p-6 pt-4 border-t border-stone-200 dark:border-slate-700/70'
+                    : 'hidden'
+                }
+              >
                 <AgentKnowledgeManager
                   agent={selectedAgent}
                   onUpdated={onRefresh}
                   onCountChange={setDocsCount}
                 />
-              )}
-            </div>
-          </div>
+              </div>
+            </section>
+          </>
         )}
       </div>
     </div>

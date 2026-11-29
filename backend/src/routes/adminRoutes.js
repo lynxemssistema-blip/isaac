@@ -66,6 +66,8 @@ import {
   getAdminAiEngineStatus,
   updateAdminAiEngineConfig,
   testAdminAiEngine,
+  getAdminAgentStyles,
+  updateAdminAgentStyles,
 } from '../controllers/adminController.js';
 import {
   getProjectDiscussions,
@@ -190,6 +192,10 @@ router.put('/admin/system/settings', updateSystemSettings);
 router.get('/admin/ai-engine/status', getAdminAiEngineStatus);
 router.put('/admin/ai-engine/config', updateAdminAiEngineConfig);
 router.post('/admin/ai-engine/test', testAdminAiEngine);
+
+// Estilos de resposta personalizáveis dos Agentes
+router.get('/admin/agent-styles', getAdminAgentStyles);
+router.put('/admin/agent-styles', updateAdminAgentStyles);
 
 // Termos e Condições de Uso (Clickwrap com validade jurídica)
 router.post('/terms/accept', requireSelfOrAdmin('userId'), acceptTermsOfUse);
