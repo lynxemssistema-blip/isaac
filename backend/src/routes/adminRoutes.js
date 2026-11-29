@@ -68,6 +68,8 @@ import {
   testAdminAiEngine,
   getAdminAgentStyles,
   updateAdminAgentStyles,
+  getAdminAgentTaxonomies,
+  updateAdminAgentTaxonomies,
 } from '../controllers/adminController.js';
 import {
   getProjectDiscussions,
@@ -193,9 +195,11 @@ router.get('/admin/ai-engine/status', getAdminAiEngineStatus);
 router.put('/admin/ai-engine/config', updateAdminAiEngineConfig);
 router.post('/admin/ai-engine/test', testAdminAiEngine);
 
-// Estilos de resposta personalizáveis dos Agentes
+// Estilos de resposta e categorias personalizáveis dos Agentes
 router.get('/admin/agent-styles', getAdminAgentStyles);
 router.put('/admin/agent-styles', updateAdminAgentStyles);
+router.get('/admin/agent-taxonomies', getAdminAgentTaxonomies);
+router.put('/admin/agent-taxonomies', updateAdminAgentTaxonomies);
 
 // Termos e Condições de Uso (Clickwrap com validade jurídica)
 router.post('/terms/accept', requireSelfOrAdmin('userId'), acceptTermsOfUse);

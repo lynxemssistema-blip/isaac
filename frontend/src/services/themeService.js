@@ -17,6 +17,7 @@ export const ALL_THEMES = [
     description: 'Azul marinho profundo, noites oceânicas e ciano elétrico.',
     fontName: 'Outfit Moderna',
     fontStyle: 'Sans Tecnológica',
+    mode: 'dark',
     accent: '#0284c7',
     accentText: '#38bdf8',
     surface: '#060d1b',
@@ -32,6 +33,7 @@ export const ALL_THEMES = [
     description: 'Verde sálvia, ardósia serena e estética zen restauradora.',
     fontName: 'Playfair Display + Plus Jakarta',
     fontStyle: 'Serif Clássica',
+    mode: 'dark',
     accent: '#0f766e',
     accentText: '#2dd4bf',
     surface: '#0f172a',
@@ -47,6 +49,7 @@ export const ALL_THEMES = [
     description: 'Obsidiana estelar com toques quentes e radiantes de ouro champanhe.',
     fontName: 'Cormorant Garamond',
     fontStyle: 'Serif Imperial',
+    mode: 'dark',
     accent: '#d4af37',
     accentText: '#e5c358',
     surface: '#090a0f',
@@ -62,6 +65,7 @@ export const ALL_THEMES = [
     description: 'Argila suave, linho natural e tons acolhedores de café e terra.',
     fontName: 'Lora Editorial',
     fontStyle: 'Serif Literária',
+    mode: 'dark',
     accent: '#c86a50',
     accentText: '#e88d74',
     surface: '#13100e',
@@ -69,6 +73,22 @@ export const ALL_THEMES = [
     colors: ['#c86a50', '#e88d74', '#13100e'],
     previewIcon: '🍂',
     badge: 'Acolhimento Orgânico',
+  },
+  {
+    id: 'isaac',
+    name: 'Verde ISAAC Clássico',
+    tagline: 'Editorial Claro & Gestão Estratégica',
+    description: 'Canvas claro #F7F9F7, cartões brancos com bordas verdes #1B5E3A e tipografia editorial limpa.',
+    fontName: 'Plus Jakarta Sans + DM Sans',
+    fontStyle: 'Editorial Limpa',
+    mode: 'light',
+    accent: '#1B5E3A',
+    accentText: '#14472B',
+    surface: '#F7F9F7',
+    card: '#FFFFFF',
+    colors: ['#1B5E3A', '#EAF4EE', '#F7F9F7'],
+    previewIcon: '🏛️',
+    badge: 'Editorial Claro',
   },
 ];
 
@@ -97,7 +117,20 @@ export function applyAppTheme(themeId) {
       ? themeId
       : LOCKED_ACTIVE_THEME_ID;
 
-  root.classList.add('dark');
+  const themeMeta = ALL_THEMES.find((t) => t.id === targetTheme);
+  const isLight = themeMeta?.mode === 'light';
+
+  if (isLight) {
+    root.classList.remove('dark');
+  } else {
+    root.classList.add('dark');
+  }
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', isLight ? '#F7F9F7' : '#090a0f');
+  }
+
   root.classList.add(`theme-${targetTheme}`);
   return targetTheme;
 }

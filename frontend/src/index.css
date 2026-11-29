@@ -103,6 +103,7 @@
    2. .theme-gold       — Refúgio Ouro & Obsidiana
    3. .theme-indigo     — Brisa Índigo & Oceano
    4. .theme-terracotta — Areia de Seda & Terracota
+   5. .theme-isaac      — Verde ISAAC Clássico (Editorial Claro)
    ========================================================================== */
 
 /* Suavidade na transição apenas nos containers estruturais (evita recálculo de estilo pesado em listas longas de chat) */
@@ -440,6 +441,151 @@ html.theme-terracotta:not(.dark) .border-stone-200 {
   border-color: rgba(200, 106, 80, 0.2) !important;
 }
 
+/* --------------------------------------------------------------------------
+   TEMA 5: VERDE ISAAC CLÁSSICO (.theme-isaac) — Editorial Claro & Estruturado
+   -------------------------------------------------------------------------- */
+html.theme-isaac {
+  --isaac-accent: #1B5E3A;
+  --isaac-accent-hover: #14472B;
+  --isaac-accent-dark: #0F3521;
+  --isaac-accent-mid: #2C784E;
+  --isaac-accent-light: #8CD198;
+  --isaac-accent-soft: #EAF4EE;
+  --isaac-accent-border: #C6E0D0;
+  --isaac-canvas: #F7F9F7;
+  --isaac-ink: #0F1F17;
+  --isaac-accent-fg: #FFFFFF;
+}
+
+html.theme-isaac body {
+  font-family: 'DM Sans', system-ui, -apple-system, sans-serif !important;
+  background-color: #F7F9F7 !important;
+  color: #0F1F17 !important;
+}
+
+html.theme-isaac h1,
+html.theme-isaac h2,
+html.theme-isaac h3,
+html.theme-isaac h4,
+html.theme-isaac .font-serif {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important;
+  letter-spacing: -0.02em;
+}
+
+html.theme-isaac .font-mono,
+html.theme-isaac code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Canvas e Superfícies Neutras */
+html.theme-isaac #root,
+html.theme-isaac .bg-stone-50,
+html.theme-isaac .bg-sanctuary-cream,
+html.theme-isaac [class*="bg-stone-50/"] {
+  background-color: #F7F9F7 !important;
+}
+
+html.theme-isaac header {
+  background-color: #FFFFFF !important;
+  border-bottom-color: #E4E4E7 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Assinatura visual dos cartões principais: fundo branco, borda 2px #1B5E3A, flat */
+html.theme-isaac div.bg-white.rounded-3xl[class*="border"]:not(.chat-bubble-virtualized),
+html.theme-isaac div.bg-white.rounded-4xl[class*="border"]:not(.chat-bubble-virtualized),
+html.theme-isaac article.bg-white.rounded-3xl[class*="border"],
+html.theme-isaac article.bg-white.rounded-4xl[class*="border"],
+html.theme-isaac section.bg-white.rounded-3xl[class*="border"],
+html.theme-isaac section.bg-white.rounded-4xl[class*="border"] {
+  border: 2px solid #1B5E3A !important;
+  border-radius: 1rem !important;
+  box-shadow: none !important;
+}
+
+/* Bordas neutras */
+html.theme-isaac .border-stone-200,
+html.theme-isaac [class*="border-stone-200/"] {
+  border-color: #D4E4DA !important;
+}
+
+html.theme-isaac .border-stone-300 {
+  border-color: #C6E0D0 !important;
+}
+
+/* Botões e Elementos Primários */
+html.theme-isaac [class*="bg-teal-700"]:not([class*="bg-teal-700/"]),
+html.theme-isaac [class*="bg-teal-600"]:not([class*="bg-teal-600/"]) {
+  background-color: #1B5E3A !important;
+  color: #FFFFFF !important;
+}
+
+html.theme-isaac [class*="hover:bg-teal-800"]:hover,
+html.theme-isaac [class*="hover:bg-teal-600"]:hover {
+  background-color: #14472B !important;
+}
+
+html.theme-isaac [class*="text-teal-800"],
+html.theme-isaac [class*="text-teal-700"],
+html.theme-isaac [class*="text-teal-600"] {
+  color: #1B5E3A !important;
+}
+
+/* Badges e fundos suaves */
+html.theme-isaac [class*="bg-teal-700/10"],
+html.theme-isaac [class*="bg-teal-700/15"],
+html.theme-isaac [class*="bg-teal-50"] {
+  background-color: #EAF4EE !important;
+}
+
+html.theme-isaac [class*="border-teal-700/20"],
+html.theme-isaac [class*="border-teal-200"],
+html.theme-isaac [class*="border-teal-400"],
+html.theme-isaac [class*="border-teal-600"] {
+  border-color: #C6E0D0 !important;
+}
+
+html.theme-isaac [class*="focus:border-teal-700"]:focus,
+html.theme-isaac [class*="focus:border-teal-600"]:focus {
+  border-color: #1B5E3A !important;
+}
+
+html.theme-isaac .text-stone-900,
+html.theme-isaac .text-stone-800 {
+  color: #0F1F17 !important;
+}
+
+/* Balão do usuário no chat */
+html.theme-isaac .bg-teal-700.text-white {
+  background-color: #1B5E3A !important;
+  color: #FFFFFF !important;
+  border-radius: 0.5rem !important;
+}
+html.theme-isaac .bg-teal-700.text-white [class*="text-teal-100"],
+html.theme-isaac .bg-teal-700.text-white [class*="text-teal-200"] {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+html.theme-isaac .bg-teal-700.text-white [class*="border-teal-600"] {
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+html.theme-isaac .bg-teal-700.text-white [class*="bg-teal-800"] {
+  background-color: rgba(15, 53, 33, 0.35) !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+/* Seleção de texto e contenção de glows decorativos */
+html.theme-isaac ::selection {
+  background-color: #1B5E3A !important;
+  color: #FFFFFF !important;
+}
+
+html.theme-isaac [class*="blur-[130px]"],
+html.theme-isaac [class*="blur-[120px]"] {
+  opacity: 0.15 !important;
+}
+
 /* ==========================================================================
    MELHORIAS ERGONÔMICAS & VISUAIS NO MENU INFERIOR MOBILE (.mobile-bottom-nav)
    Para todos os 4 temas: Oceano, Ouro, Esmeralda e Terracota
@@ -531,5 +677,20 @@ html.theme-gold:not(.dark) .mobile-bottom-nav {
 html.theme-terracotta:not(.dark) .mobile-bottom-nav {
   background-color: rgba(250, 245, 238, 0.95) !important;
   border-top-color: rgba(200, 106, 80, 0.22) !important;
+}
+
+/* 6. Tema Verde ISAAC Clássico (.theme-isaac) — Editorial Claro */
+html.theme-isaac .mobile-bottom-nav {
+  background-color: rgba(255, 255, 255, 0.98) !important;
+  border-top: 2px solid #1B5E3A !important;
+  box-shadow: 0 -2px 12px rgba(15, 31, 23, 0.06) !important;
+}
+html.theme-isaac .nav-item-active {
+  color: #1B5E3A !important;
+}
+html.theme-isaac .nav-pill-active {
+  background-color: #EAF4EE !important;
+  color: #1B5E3A !important;
+  box-shadow: inset 0 0 0 1px #C6E0D0 !important;
 }
 

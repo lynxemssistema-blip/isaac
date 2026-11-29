@@ -498,7 +498,7 @@ export default function UserSettingsModal({
                     2. Estilo Visual, Cores & Fontes
                   </span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/40 font-mono">
-                    4 Ambientes
+                    {THEMES.length} Ambientes
                   </span>
                 </div>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">

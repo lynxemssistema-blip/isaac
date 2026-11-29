@@ -9,9 +9,64 @@ import { prewarmReplyFirstSegment } from './voiceController.js';
 import { isMultipartRequest, parseMultipartAudioRequest } from '../utils/multipartAudioParser.js';
 import { generateUnifiedText, streamUnifiedChat } from '../services/aiProviderService.js';
 import { formatBrazilTime, formatBrazilDate, sortChatMessagesChronologically } from '../utils/dateTimeBrazil.js';
+import { extractBearerToken, verifySupabaseJwt } from '../middlewares/authMiddleware.js';
+import {
+  attachConfigsToAgents,
+  canUserAccessAgent,
+  buildAgentRuntimeDirectives,
+  normalizeAgentConfig,
+} from '../services/agentConfigService.js';
 
 const ACTIVE_AGENTS_CACHE_KEY = 'agents:active_full';
 const ACTIVE_AGENTS_TTL_MS = 60_000;
+
+function normalizeRoutingText(value = '') {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function escapeRegExp(str = '') {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesDynamicKeyword(normalizedText, keyword) {
+  const normKw = normalizeRoutingText(keyword).trim();
+  if (!normKw) return false;
+  const rx = new RegExp(`(^|[^a-z0-9])${escapeRegExp(normKw)}([^a-z0-9]|$)`, 'i');
+  return rx.test(normalizedText);
+}
+
+async function resolveUserAccessContext(userId) {
+  const isUserUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId || '');
+  if (!isUserUuid) return null;
+  try {
+    const { data: profile } = await supabaseAdmin
+      .from('izaque_profiles')
+      .select('id, email, role, whatsapp_access, preferences')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!profile) return null;
+
+    const superAdminEmail = (process.env.SUPERADMIN_EMAIL || 'edsonmanoel2012@gmail.com')
+      .trim()
+      .toLowerCase();
+    const isSuperEmail = String(profile.email || '').trim().toLowerCase() === superAdminEmail;
+    const role = isSuperEmail ? 'master' : profile.role || 'user';
+    const customTier = String(profile.preferences?.account_tier || '').trim().toLowerCase();
+    const planTier =
+      customTier === 'corporativo'
+        ? 'corporativo'
+        : profile.whatsapp_access === true || role === 'master'
+        ? 'pago'
+        : 'gratuito';
+
+    return { id: profile.id, role, planTier };
+  } catch {
+    return null;
+  }
+}
 
 async function fetchCachedActiveAgents() {
   return getOrFetchCached(
@@ -24,7 +79,7 @@ async function fetchCachedActiveAgents() {
         .order('created_at', { ascending: true });
 
       if (error) throw error;
-      return data || [];
+      return await attachConfigsToAgents(data || []);
     },
     ACTIVE_AGENTS_TTL_MS
   );
@@ -37,7 +92,16 @@ async function fetchCachedActiveAgents() {
 export async function getActiveAgents(req, res) {
   try {
     const agents = await fetchCachedActiveAgents();
-    const publicAgents = agents.map(({ system_prompt, ...publicFields }) => publicFields);
+    let userContext = null;
+    const token = extractBearerToken(req);
+    if (token) {
+      const authUser = await verifySupabaseJwt(token).catch(() => null);
+      if (authUser?.id) {
+        userContext = await resolveUserAccessContext(authUser.id);
+      }
+    }
+    const accessible = agents.filter((ag) => canUserAccessAgent(ag, userContext));
+    const publicAgents = accessible.map(({ system_prompt, ...publicFields }) => publicFields);
     res.status(200).json(publicAgents);
   } catch (error) {
     console.error('❌ Erro ao listar agentes ativos:', error);
@@ -48,9 +112,9 @@ export async function getActiveAgents(req, res) {
 /**
  * Função interna para orquestrar a seleção de agente (Auto-Routing)
  * Permite ao Orquestrador Central alternar dinamicamente entre os especialistas
- * de acordo com o contexto e intenção da conversa do usuário.
+ * de acordo com palavras-chave configuradas no painel, prioridade, contexto e histórico.
  */
-async function resolveAgent(agentId, userMessage, allAgents, history = []) {
+async function resolveAgent(agentId, userMessage, allAgents, history = [], userContext = null) {
   const masterAgent = allAgents?.find(a => a.slug === 'izaque-master' || a.slug === 'isaac-master') || {
     id: 'default',
     name: 'ISAAC - Arquiteto da Mentalidade',
@@ -60,13 +124,48 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
     temperature: 0.70,
   };
 
+  const eligibleAgents = (allAgents || []).filter((a) => canUserAccessAgent(a, userContext));
+
   // Se o usuário especificou um especialista fixo diferente de 'auto'
   if (agentId && agentId !== 'auto') {
-    const found = allAgents?.find(a => a.id === agentId || a.slug === agentId);
+    const found = eligibleAgents.find(a => a.id === agentId || a.slug === agentId);
     if (found) return found;
   }
 
-  // Heurística rápida de intenção direta para resposta ágil e certeira
+  // Score dinâmico por Palavras-chave de Ativação configuradas no Painel Admin (Seção 3.1 + Prioridade)
+  const PRIORITY_BOOST = { Essencial: 3, Complementar: 2, Contextual: 1 };
+  const normMsg = normalizeRoutingText(userMessage);
+  const pickDynamicAgent = (normalizedHaystack) => {
+    if (!normalizedHaystack) return null;
+    let bestAgent = null;
+    let bestScore = 0;
+    for (const ag of eligibleAgents) {
+      if (ag.slug === 'izaque-master' || ag.slug === 'isaac-master') continue;
+      const keywords = ag.agent_config?.activationKeywords;
+      if (!Array.isArray(keywords) || keywords.length === 0) continue;
+      let hits = 0;
+      for (const kw of keywords) {
+        if (matchesDynamicKeyword(normalizedHaystack, kw)) hits++;
+      }
+      if (hits > 0) {
+        const weight = PRIORITY_BOOST[ag.agent_config?.priorityWeight] || 2;
+        const score = hits * 10 + weight;
+        if (score > bestScore) {
+          bestScore = score;
+          bestAgent = ag;
+        }
+      }
+    }
+    return bestAgent;
+  };
+
+  const dynamicHit = pickDynamicAgent(normMsg);
+  if (dynamicHit) {
+    console.log(`🧭 [ISAAC Router] Acionamento dinâmico por palavras-chave -> Direcionado para: "${dynamicHit.name}"`);
+    return dynamicHit;
+  }
+
+  // Heurística rápida de intenção direta para agentes legados sem palavras-chave customizadas
   const lowerMsg = (userMessage || '').toLowerCase();
 
   // 0. Termos de Alcoolismo / Sobriedade / Vício / Fissura / Bebida (Renato)
@@ -83,7 +182,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
   });
 
   if (isSobrietyIntent) {
-    const sobrietyAgent = allAgents?.find(a => a.slug === 'renato-sobriedade' || a.type === 'sobriedade');
+    const sobrietyAgent = eligibleAgents.find(a => a.slug === 'renato-sobriedade' || a.type === 'sobriedade');
     if (sobrietyAgent) {
       console.log(`🧭 [ISAAC Router] Intenção de sobriedade/alcoolismo detectada -> Direcionado para: "${sobrietyAgent.name}"`);
       return sobrietyAgent;
@@ -102,7 +201,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
   });
 
   if (isBiblicalIntent) {
-    const biblicalAgent = allAgents?.find(a => a.slug === 'pastor-joao-biblico' || a.type === 'espiritualidade');
+    const biblicalAgent = eligibleAgents.find(a => a.slug === 'pastor-joao-biblico' || a.type === 'espiritualidade');
     if (biblicalAgent) {
       console.log(`🧭 [ISAAC Router] Intenção bíblica/espiritual detectada -> Direcionado para: "${biblicalAgent.name}"`);
       return biblicalAgent;
@@ -120,7 +219,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
   });
 
   if (isFinanceIntent) {
-    const financeAgent = allAgents?.find(a => a.slug === 'mentor-financeiro' || a.type === 'financeiro');
+    const financeAgent = eligibleAgents.find(a => a.slug === 'mentor-financeiro' || a.type === 'financeiro');
     if (financeAgent) {
       console.log(`🧭 [ISAAC Router] Intenção financeira detectada -> Direcionado para: "${financeAgent.name}"`);
       return financeAgent;
@@ -138,7 +237,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
   });
 
   if (isLeadershipIntent) {
-    const leadershipAgent = allAgents?.find(a => a.slug === 'mentora-lideranca' || a.type === 'lideranca');
+    const leadershipAgent = eligibleAgents.find(a => a.slug === 'mentora-lideranca' || a.type === 'lideranca');
     if (leadershipAgent) {
       console.log(`🧭 [ISAAC Router] Intenção de liderança detectada -> Direcionado para: "${leadershipAgent.name}"`);
       return leadershipAgent;
@@ -156,7 +255,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
     return regex.test(lowerMsg);
   });
   if (isBurnoutIntent) {
-    const burnoutAgent = allAgents?.find(a => a.slug === 'dra-sofia-burnout' || a.type === 'burnout');
+    const burnoutAgent = eligibleAgents.find(a => a.slug === 'dra-sofia-burnout' || a.type === 'burnout');
     if (burnoutAgent) {
       console.log(`🧭 [ISAAC Router] Intenção de burnout/limites detectada -> Direcionado para: "${burnoutAgent.name}"`);
       return burnoutAgent;
@@ -174,7 +273,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
     return regex.test(lowerMsg);
   });
   if (isGriefIntent) {
-    const griefAgent = allAgents?.find(a => a.slug === 'clara-luto-recomeco' || a.type === 'luto');
+    const griefAgent = eligibleAgents.find(a => a.slug === 'clara-luto-recomeco' || a.type === 'luto');
     if (griefAgent) {
       console.log(`🧭 [ISAAC Router] Intenção de luto/término detectada -> Direcionado para: "${griefAgent.name}"`);
       return griefAgent;
@@ -191,7 +290,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
     return regex.test(lowerMsg);
   });
   if (isStoicIntent) {
-    const stoicAgent = allAgents?.find(a => a.slug === 'marco-aurelio-estoico' || a.type === 'estoicismo');
+    const stoicAgent = eligibleAgents.find(a => a.slug === 'marco-aurelio-estoico' || a.type === 'estoicismo');
     if (stoicAgent) {
       console.log(`🧭 [ISAAC Router] Intenção estoica detectada -> Direcionado para: "${stoicAgent.name}"`);
       return stoicAgent;
@@ -209,7 +308,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
     return regex.test(lowerMsg);
   });
   if (isCourageIntent) {
-    const courageAgent = allAgents?.find(a => a.slug === 'caleb-coragem' || a.type === 'coragem');
+    const courageAgent = eligibleAgents.find(a => a.slug === 'caleb-coragem' || a.type === 'coragem');
     if (courageAgent) {
       console.log(`🧭 [ISAAC Router] Intenção de coragem/impostor detectada -> Direcionado para: "${courageAgent.name}"`);
       return courageAgent;
@@ -220,11 +319,16 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
   // Se a mensagem atual for curta/continuação sem palavra-chave explícita, verifica os últimos 2 turnos do histórico
   // eliminando 100% da chamada LLM extra bloqueante (-1.5s a -2.2s no Time-To-First-Token!)
   if (Array.isArray(history) && history.length > 0) {
-    const recentContextLower = history
+    const recentRaw = history
       .slice(-2)
       .map((h) => String(h.content || h.parts?.[0]?.text || ''))
-      .join(' ')
-      .toLowerCase();
+      .join(' ');
+    const recentDynamicHit = pickDynamicAgent(normalizeRoutingText(recentRaw));
+    if (recentDynamicHit) {
+      return recentDynamicHit;
+    }
+
+    const recentContextLower = recentRaw.toLowerCase();
 
     const domainChecks = [
       { terms: sobrietyTerms, slug: 'renato-sobriedade', type: 'sobriedade' },
@@ -240,7 +344,7 @@ async function resolveAgent(agentId, userMessage, allAgents, history = []) {
     for (const check of domainChecks) {
       const matched = check.terms.some((term) => new RegExp(`\\b${term}\\b`, 'i').test(recentContextLower));
       if (matched) {
-        const picked = allAgents?.find((a) => a.slug === check.slug || a.type === check.type);
+        const picked = eligibleAgents.find((a) => a.slug === check.slug || a.type === check.type);
         if (picked) {
           return picked;
         }
@@ -335,7 +439,10 @@ async function prepareChatContext({ message, userId, agentId, history = [], sess
 
   // Etapa 1 Paralelizada: Roteamento + Embedding (768d) + Conversa Direcionada + Incômodos Ativos + Resumo da Sessão (estritamente isolado por user_id)
   const [selectedAgent, userEmbedding, guidedConversation, activeTroubles, sessionSummary] = await Promise.all([
-    resolveAgent(agentId, safeMessage, allActiveAgents, history),
+    (async () => {
+      const userContext = isUserUuid ? await resolveUserAccessContext(userId).catch(() => null) : null;
+      return resolveAgent(agentId, safeMessage, allActiveAgents, history, userContext);
+    })(),
     generateEmbedding(safeMessage).catch((e) => {
       console.warn('⚠️ Falha ao gerar embedding:', e.message);
       return null;
@@ -370,34 +477,45 @@ async function prepareChatContext({ message, userId, agentId, history = [], sess
       : Promise.resolve(''),
   ]);
 
+  const agentCfg = normalizeAgentConfig(selectedAgent?.agent_config, selectedAgent);
+  const agentFeatures = agentCfg.features || {};
+  const allowCrossContext = agentFeatures.allowCrossContext !== false;
+  const enableRagSearch = agentFeatures.enableRagSearch !== false;
+  const enableGuidedSearch = agentFeatures.enableGuidedSearch !== false;
+  const enableEbooksSearch = agentFeatures.enableEbooksSearch !== false;
+
   // Etapa 2 Paralelizada: Busca Vetorial no pgvector (Memórias do Usuário + Base de Estudos do Especialista)
   let relevantMemories = [];
   let relevantKnowledge = [];
   if (userEmbedding) {
     [relevantMemories, relevantKnowledge] = await Promise.all([
-      searchMemories(userId, userEmbedding, {
-        matchThreshold: 0.40,
-        matchCount: 4,
-      }).catch((mErr) => {
-        console.warn('⚠️ Falha ao buscar memórias do usuário:', mErr.message);
-        return [];
-      }),
-      searchAgentKnowledge(selectedAgent.id, userEmbedding, {
-        matchThreshold: 0.38,
-        matchCount: 3,
-      }).catch((kErr) => {
-        console.warn('⚠️ Falha ao buscar conhecimento de estudo do agente:', kErr.message);
-        return [];
-      }),
+      allowCrossContext
+        ? searchMemories(userId, userEmbedding, {
+            matchThreshold: 0.40,
+            matchCount: 4,
+          }).catch((mErr) => {
+            console.warn('⚠️ Falha ao buscar memórias do usuário:', mErr.message);
+            return [];
+          })
+        : Promise.resolve([]),
+      enableRagSearch
+        ? searchAgentKnowledge(selectedAgent.id, userEmbedding, {
+            matchThreshold: 0.38,
+            matchCount: 3,
+          }).catch((kErr) => {
+            console.warn('⚠️ Falha ao buscar conhecimento de estudo do agente:', kErr.message);
+            return [];
+          })
+        : Promise.resolve([]),
     ]);
   }
 
-  const memoriesText = formatMemoriesForPrompt(relevantMemories);
-  const knowledgeText = formatAgentKnowledgeForPrompt(relevantKnowledge);
+  const memoriesText = allowCrossContext ? formatMemoriesForPrompt(relevantMemories) : '';
+  const knowledgeText = enableRagSearch ? formatAgentKnowledgeForPrompt(relevantKnowledge) : '';
 
   // 3. Monta protocolo de Conversa Direcionada se aplicável
   let guidedInstruction = '';
-  if (guidedConversation) {
+  if (guidedConversation && enableGuidedSearch) {
     let rawQuestions = [];
     if (Array.isArray(guidedConversation.questions)) {
       rawQuestions = guidedConversation.questions;
@@ -432,7 +550,7 @@ SUA PRIORIDADE MÁXIMA E INEGOCIÁVEL NESTA INTERAÇÃO É DIRECIONAR A CONVERSA
 
   // 4. Formata Incômodos Criativos Ativos do Usuário (Metodologia do Mentor Thiago Prata)
   let creativeTroublesText = '';
-  if (activeTroubles && activeTroubles.length > 0) {
+  if (allowCrossContext && activeTroubles && activeTroubles.length > 0) {
     const troublesList = activeTroubles.map((t, idx) =>
       '[' + (idx + 1) + '] "' + t.title + '": Fato="' + (t.fact_description || '') + '" | Postura=[Nível ' + (t.posture_level || 1) + '] | Hawkins="' + (t.internal_state || '') + '" | IRRI (I:' + (t.intensity_score || 3) + ', R:' + (t.relevance_score || 3) + ', Resp:' + (t.responsibility_score || 3) + ', Inf:' + (t.influence_score || 3) + ') | Micro-ação 24h="' + (t.micro_action_24h || 'Pendente') + '"'
     ).join('\n');
@@ -440,12 +558,18 @@ SUA PRIORIDADE MÁXIMA E INEGOCIÁVEL NESTA INTERAÇÃO É DIRECIONAR A CONVERSA
     creativeTroublesText = '\n\nINCÔMODOS CRIATIVOS ATIVOS DO USUÁRIO (LABORATÓRIO DO INCÔMODO CRIATIVO):\nO usuário está trabalhando ativamente nas seguintes questões na metodologia do mentor Thiago Prata:\n' + troublesList + '\nIntegre essas informações com sensibilidade para apoiar o usuário, incentivar a postura ativa e acompanhar o compromisso da micro-ação de 24 horas.\n';
   }
 
-  const sessionSummaryBlock = sessionSummary
-    ? `\nRESUMO CONSOLIDADO DAS INTERAÇÕES ANTERIORES DESTA SESSÃO:\n${sessionSummary}\n`
+  const sessionSummaryBlock =
+    allowCrossContext && sessionSummary
+      ? `\nRESUMO CONSOLIDADO DAS INTERAÇÕES ANTERIORES DESTA SESSÃO:\n${sessionSummary}\n`
+      : '';
+
+  const runtimeDirectivesBlock = buildAgentRuntimeDirectives(selectedAgent);
+  const ebooksScopeNote = !enableEbooksSearch
+    ? '\nOBSERVAÇÃO DE ESCOPO: Não recomende nem mencione o Acervo de eBooks nesta resposta.'
     : '';
 
-  // 5. Monta o Super-Prompt com Persona + Conhecimento Técnico + Memórias Pessoais + Resumo + Diretriz Direcionada + Incômodos
-  const fullSystemInstruction = `${selectedAgent.system_prompt}
+  // 5. Monta o Super-Prompt com Persona + Diretrizes Estruturadas + Conhecimento Técnico + Memórias Pessoais + Resumo + Diretriz Direcionada + Incômodos
+  const fullSystemInstruction = `${selectedAgent.system_prompt}${runtimeDirectivesBlock}${ebooksScopeNote}
 
 ${knowledgeText}
 

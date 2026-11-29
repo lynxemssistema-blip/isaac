@@ -66,7 +66,6 @@ import {
   deleteAdminInscriptionApi,
 } from '../services/adminApi';
 import { formatPhoneMask } from './DirectSignupPage';
-import CreateAgentModal from './CreateAgentModal';
 import AdminAgentWorkspace from './AdminAgentWorkspace';
 import AdminHelpGuide from './AdminHelpGuide';
 import AdminBroadcastEmail from './AdminBroadcastEmail';
@@ -85,7 +84,6 @@ export default function AdminDashboard({ currentUser }) {
   const [activeTab, setActiveTab] = useState('users'); // 'users' | 'feedbacks' | 'memories' | 'agents' | 'help' | 'broadcast'
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [isCreateAgentOpen, setIsCreateAgentOpen] = useState(false);
 
   // Dados do Sistema
   const [metrics, setMetrics] = useState(null);
@@ -1693,13 +1691,12 @@ export default function AdminDashboard({ currentUser }) {
           </div>
         )}
 
-        {/* ABA 6: GESTÃO DE MENTORES E ESTUDOS (WORKSPACE SIMPLIFICADO) */}
+        {/* ABA 6: GESTÃO DE AGENTES ESPECIALISTAS (FORMULÁRIO ESTRUTURADO UNIFICADO) */}
         {activeTab === 'agents' && (
           <AdminAgentWorkspace
             agents={agents}
             selectedAgent={selectedAgent}
             onSelectAgent={(ag) => setSelectedAgent(ag)}
-            onOpenCreateModal={() => setIsCreateAgentOpen(true)}
             onRefresh={loadAllData}
             onShowFeedback={(msg) => {
               setFeedbackMsg(msg);
@@ -2083,17 +2080,6 @@ export default function AdminDashboard({ currentUser }) {
           </div>
         )}
 
-        {/* MODAL PARA CRIAR AGENTE */}
-        <CreateAgentModal
-          isOpen={isCreateAgentOpen}
-          onClose={() => setIsCreateAgentOpen(false)}
-          onSuccess={async (createdAgent) => {
-            await loadAllData();
-            if (createdAgent?.id) {
-              setSelectedAgent(createdAgent);
-            }
-          }}
-        />
       </div>
     </div>
   );
