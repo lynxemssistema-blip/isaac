@@ -1890,3 +1890,25 @@ export async function deleteProjectBuilderDirective(id) {
     fallbackError: 'Falha ao excluir diretiva do Builder.',
   });
 }
+
+export async function fetchAdminAgentStyles() {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/agent-styles`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao carregar estilos dos agentes.');
+  }
+  return Array.isArray(data.styles) ? data.styles : [];
+}
+
+export async function saveAdminAgentStyles(styles) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/agent-styles`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ styles }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao salvar estilos dos agentes.');
+  }
+  return Array.isArray(data.styles) ? data.styles : styles;
+}

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   AlertCircle,
@@ -11,7 +11,11 @@ import {
   HelpCircle,
   BookOpen,
 } from 'lucide-react';
-import { createAgent, uploadAgentDocument } from '../services/adminApi';
+import { createAgent, uploadAgentDocument, fetchAdminAgentStyles } from '../services/adminApi';
+import AgentStyleSelector, {
+  readCachedAgentStyles,
+  writeCachedAgentStyles,
+} from './AgentStyleSelector';
 
 const QUICK_TEMPLATES = [
   {
@@ -70,12 +74,6 @@ const SPECIALTY_CHIPS = [
   'Vendas',
 ];
 
-const STYLE_OPTIONS = [
-  { label: 'Objetivo', value: 0.3 },
-  { label: 'Equilibrado', value: 0.6 },
-  { label: 'Criativo', value: 0.85 },
-];
-
 function readPendingStudyFile(file) {
   return new Promise((resolve, reject) => {
     const lowerName = String(file.name || '').toLowerCase();
@@ -127,6 +125,19 @@ export default function CreateAgentModal({ isOpen, onClose, onSuccess }) {
   const [specialty, setSpecialty] = useState('mentalidade');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState(0.6);
+  const [agentStyles, setAgentStyles] = useState(() => readCachedAgentStyles());
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchAdminAgentStyles()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setAgentStyles(list);
+          writeCachedAgentStyles(list);
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
 
   // Perguntas Prontas opcionais
   const [starterQuestions, setStarterQuestions] = useState([]);
@@ -343,25 +354,12 @@ export default function CreateAgentModal({ isOpen, onClose, onSuccess }) {
           </div>
 
           {/* ESTILO */}
-          <div>
-            <span className="block text-xs font-semibold mb-1.5">Estilo das respostas</span>
-            <div className="grid grid-cols-3 gap-2">
-              {STYLE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() => setTemperature(opt.value)}
-                  className={`py-2 rounded-xl border text-xs font-semibold cursor-pointer transition ${
-                    Math.abs(temperature - opt.value) < 0.05
-                      ? 'bg-teal-600/20 border-teal-500 text-teal-700 dark:text-teal-300'
-                      : 'bg-stone-50 dark:bg-slate-800 border-stone-200 dark:border-slate-700 text-stone-600 dark:text-slate-300'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <AgentStyleSelector
+            value={temperature}
+            onChange={(val) => setTemperature(val)}
+            styles={agentStyles}
+            onStylesChange={setAgentStyles}
+          />
 
           {/* PERGUNTAS PRONTAS (OPCIONAL) */}
           <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700 space-y-2">
