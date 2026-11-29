@@ -896,7 +896,7 @@ export default function AdminProjectPlanning({ currentUser }) {
     if (!dueDate) return null;
     if (status === 'completed') {
       return (
-        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1 shrink-0 whitespace-nowrap">
           <CheckCircle2 className="w-3 h-3" /> Entregue
         </span>
       );
@@ -909,27 +909,27 @@ export default function AdminProjectPlanning({ currentUser }) {
 
     if (diffDays < 0) {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex items-center gap-1">
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex items-center gap-1 shrink-0 whitespace-nowrap">
           <AlertTriangle className="w-2.5 h-2.5" /> Atrasada ({Math.abs(diffDays)}d)
         </span>
       );
     }
     if (diffDays === 0) {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/40 animate-pulse flex items-center gap-1">
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/40 animate-pulse flex items-center gap-1 shrink-0 whitespace-nowrap">
           <Clock className="w-2.5 h-2.5" /> Entrega HOJE
         </span>
       );
     }
     if (diffDays <= 2) {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1">
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1 shrink-0 whitespace-nowrap">
           <Clock className="w-2.5 h-2.5" /> {diffDays} dia(s) restante(s)
         </span>
       );
     }
     return (
-      <span className="text-[11px] text-stone-500 dark:text-stone-400 flex items-center gap-1">
+      <span className="text-[11px] text-stone-500 dark:text-stone-400 flex items-center gap-1 shrink-0 whitespace-nowrap">
         <Calendar className="w-3 h-3" /> {new Date(dueDate + 'T12:00:00Z').toLocaleDateString('pt-BR')}
       </span>
     );
@@ -947,7 +947,7 @@ export default function AdminProjectPlanning({ currentUser }) {
   }
 
   return (
-    <div className="space-y-6 animate-fadeIn pb-12">
+    <div className="space-y-6 animate-fadeIn pb-12 w-full max-w-full min-w-0">
       {/* Toast Alert */}
       {toastMessage && (
         <div
@@ -963,7 +963,7 @@ export default function AdminProjectPlanning({ currentUser }) {
       )}
 
       {/* CABEÇALHO DO MÓDULO */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-800/80 p-6 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm backdrop-blur-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-800/80 p-4 sm:p-6 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm backdrop-blur-sm min-w-0">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20">
@@ -1201,9 +1201,9 @@ export default function AdminProjectPlanning({ currentUser }) {
 
         {/* Filtros de Busca e Seleção (apenas Kanban/Roadmap/Lista) */}
         {(viewMode === 'kanban' || viewMode === 'roadmap' || viewMode === 'list') && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0">
           {/* Busca por texto */}
-          <div className="relative flex-1 sm:flex-initial">
+          <div className="relative w-full sm:w-auto sm:flex-initial min-w-0">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
             <input
               type="text"
@@ -1215,11 +1215,11 @@ export default function AdminProjectPlanning({ currentUser }) {
           </div>
 
           {/* Filtro por Etapa + Atalho Gerenciar Etapas */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 w-full sm:w-auto min-w-0">
             <select
               value={filterMilestone}
               onChange={(e) => setFilterMilestone(e.target.value)}
-              className="px-2.5 py-1.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-700 dark:text-stone-300 focus:outline-none focus:border-teal-600"
+              className="flex-1 sm:flex-initial min-w-0 max-w-full px-2.5 py-1.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-700 dark:text-stone-300 focus:outline-none focus:border-teal-600"
             >
               <option value="all">Todas as Etapas ({milestones.length})</option>
               {milestones.map((m) => (
@@ -1233,7 +1233,7 @@ export default function AdminProjectPlanning({ currentUser }) {
               onClick={() => setIsMilestonesManagerOpen(true)}
               title="Gerenciar / Editar Etapas"
               aria-label="Gerenciar ou editar etapas"
-              className="p-1.5 rounded-xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-stone-500 dark:text-stone-300 hover:text-teal-700 dark:hover:text-teal-300 hover:border-teal-600/50 transition"
+              className="p-1.5 rounded-xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-stone-500 dark:text-stone-300 hover:text-teal-700 dark:hover:text-teal-300 hover:border-teal-600/50 transition shrink-0"
             >
               <Edit3 className="w-3.5 h-3.5" />
             </button>
@@ -1243,7 +1243,7 @@ export default function AdminProjectPlanning({ currentUser }) {
           <select
             value={filterMember}
             onChange={(e) => setFilterMember(e.target.value)}
-            className="px-2.5 py-1.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-700 dark:text-stone-300 focus:outline-none focus:border-teal-600"
+            className="w-full sm:w-auto min-w-0 max-w-full px-2.5 py-1.5 bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl text-xs text-stone-700 dark:text-stone-300 focus:outline-none focus:border-teal-600"
           >
             <option value="all">Todos os Responsáveis</option>
             {members.map((mem) => (
@@ -1260,30 +1260,30 @@ export default function AdminProjectPlanning({ currentUser }) {
       {/* 1. VISÃO QUADRO KANBAN */}
       {/* ========================================================================= */}
       {viewMode === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 items-start">
           {STATUS_COLUMNS.map((column) => {
             const colTasks = filteredTasks.filter((t) => t.status === column.id);
 
             return (
               <div
                 key={column.id}
-                className="bg-stone-100/60 dark:bg-slate-800/40 rounded-3xl p-3 border border-stone-200/60 dark:border-slate-700/60 flex flex-col min-h-[420px]"
+                className="bg-stone-100/60 dark:bg-slate-800/40 rounded-3xl p-2.5 sm:p-3 border border-stone-200/60 dark:border-slate-700/60 flex flex-col min-h-0 md:min-h-[420px] min-w-0 w-full max-w-full overflow-hidden"
               >
                 {/* Cabeçalho da Coluna */}
                 <div className="flex items-center justify-between px-3 py-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full border ${column.color.split(' ')[0]} bg-current`} />
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-300">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`w-2.5 h-2.5 rounded-full border shrink-0 ${column.color.split(' ')[0]} bg-current`} />
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-300 truncate">
                       {column.label}
                     </h3>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white dark:bg-slate-700 text-stone-600 dark:text-stone-300 shadow-2xs">
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white dark:bg-slate-700 text-stone-600 dark:text-stone-300 shadow-2xs shrink-0">
                     {colTasks.length}
                   </span>
                 </div>
 
                 {/* Lista de Cards da Coluna */}
-                <div className="space-y-3 flex-1">
+                <div className="space-y-3 flex-1 min-w-0">
                   {colTasks.map((task) => (
                     <div
                       key={task.id}
@@ -1295,13 +1295,13 @@ export default function AdminProjectPlanning({ currentUser }) {
                           setViewingTaskId(task.id);
                         }
                       }}
-                      className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-stone-200/80 dark:border-slate-700 hover:border-teal-600/50 dark:hover:border-teal-500/50 shadow-xs hover:shadow-md transition-all space-y-3 group cursor-pointer"
+                      className="bg-white dark:bg-slate-800 p-3 sm:p-4 rounded-2xl border border-stone-200/80 dark:border-slate-700 hover:border-teal-600/50 dark:hover:border-teal-500/50 shadow-xs hover:shadow-md transition-all space-y-3 group cursor-pointer min-w-0 w-full max-w-full overflow-hidden"
                     >
                       {/* Topo do Card: Etapa e Prioridade */}
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
                         {task.milestone ? (
                           <span
-                            className="px-2 py-0.5 rounded-md text-[10px] font-medium truncate max-w-[130px]"
+                            className="px-2 py-0.5 rounded-md text-[10px] font-medium truncate min-w-0 max-w-[65%] sm:max-w-[140px]"
                             style={{
                               backgroundColor: `${task.milestone.color || '#0f766e'}18`,
                               color: task.milestone.color || '#0f766e',
@@ -1310,11 +1310,11 @@ export default function AdminProjectPlanning({ currentUser }) {
                             {task.milestone.title}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-stone-400">Sem etapa</span>
+                          <span className="text-[10px] text-stone-400 truncate">Sem etapa</span>
                         )}
 
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-medium border shrink-0 ${
                             PRIORITY_BADGES[task.priority]?.bg || PRIORITY_BADGES.medium.bg
                           }`}
                         >
@@ -1323,7 +1323,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                       </div>
 
                       {/* Título e Descrição */}
-                      <div>
+                      <div className="min-w-0 break-words">
                         <h4 className="text-xs sm:text-sm font-medium text-stone-900 dark:text-stone-100 leading-snug">
                           {task.title}
                         </h4>
@@ -1335,7 +1335,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                       </div>
 
                       {/* Responsável e Prazo */}
-                      <div className="pt-2 border-t border-stone-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
+                      <div className="pt-2 border-t border-stone-100 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <div className="w-5 h-5 rounded-full bg-teal-700/10 text-teal-800 dark:text-teal-300 text-[10px] font-bold flex items-center justify-center shrink-0">
                             {task.member?.name ? task.member.name.charAt(0).toUpperCase() : '?'}
@@ -1350,23 +1350,24 @@ export default function AdminProjectPlanning({ currentUser }) {
 
                       {/* Rodapé de Ações do Card */}
                       <div
-                        className="pt-1 flex items-center justify-between"
+                        className="pt-2 border-t border-stone-100/80 dark:border-slate-700/40 flex flex-wrap items-center justify-between gap-2 min-w-0"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {/* Seletor Rápido de Status */}
                         <select
+                          aria-label="Alterar status da atividade"
                           value={task.status}
                           onChange={(e) => handleUpdateTaskStatus(task.id, e.target.value)}
-                          className="text-[10px] bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg px-2 py-1 text-stone-600 dark:text-stone-300 focus:outline-none"
+                          className="flex-1 min-w-[115px] max-w-full text-[11px] sm:text-[10px] bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg px-2 py-1.5 sm:py-1 text-stone-600 dark:text-stone-300 focus:outline-none truncate"
                         >
                           {STATUS_COLUMNS.map((col) => (
                             <option key={col.id} value={col.id}>
-                              Mover para: {col.label}
+                              Mover: {col.label}
                             </option>
                           ))}
                         </select>
 
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 shrink-0 ml-auto">
                           {/* Abrir Comentários Estruturados */}
                           {(() => {
                             const cCount = getTaskCommentsList(task).length;
@@ -1379,7 +1380,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                                     ? `${cCount} comentário(s) — clique para visualizar ou adicionar`
                                     : 'Adicionar comentário na atividade'
                                 }
-                                className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition flex items-center gap-1 cursor-pointer ${
+                                className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition flex items-center gap-1 cursor-pointer shrink-0 ${
                                   cCount > 0
                                     ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100'
                                     : 'text-stone-500 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-stone-100 dark:hover:bg-slate-700'
@@ -1397,7 +1398,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                               onClick={() => handleTriggerReminder(task)}
                               disabled={sendingReminderId === task.id}
                               title={`Enviar cobrança por e-mail para ${task.member.name}`}
-                              className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition disabled:opacity-50"
+                              className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition disabled:opacity-50 shrink-0"
                             >
                               <Send className={`w-3 h-3 ${sendingReminderId === task.id ? 'animate-spin' : ''}`} />
                             </button>
@@ -1409,7 +1410,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                               setEditingTask(task);
                               setIsTaskModalOpen(true);
                             }}
-                            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-slate-700 transition shrink-0"
                             title="Editar Atividade"
                           >
                             <Edit3 className="w-3 h-3" />
@@ -1418,7 +1419,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                           {/* Excluir */}
                           <button
                             onClick={() => handleDeleteTask(task.id, task.title)}
-                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition shrink-0"
                             title="Excluir Atividade"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -1454,22 +1455,22 @@ export default function AdminProjectPlanning({ currentUser }) {
             return (
               <div
                 key={milestone.id}
-                className="bg-white dark:bg-slate-800/90 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm p-6 space-y-4"
+                className="bg-white dark:bg-slate-800/90 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden"
               >
                 {/* Cabeçalho da Etapa / Marco */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-100 dark:border-slate-700/60">
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
                     <div
                       className="w-3.5 h-12 rounded-full shrink-0"
                       style={{ backgroundColor: milestone.color || '#0f766e' }}
                     />
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <h3 className="text-base font-semibold text-stone-900 dark:text-stone-100">
                           {milestone.title}
                         </h3>
                         <span
-                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider"
+                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider shrink-0"
                           style={{
                             backgroundColor: `${milestone.color || '#0f766e'}15`,
                             color: milestone.color || '#0f766e',
@@ -1487,7 +1488,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                   </div>
 
                   {/* Datas e Ações da Etapa */}
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
                     <div className="text-right text-xs text-stone-500 dark:text-stone-400">
                       <div className="flex items-center gap-1 justify-end font-medium text-stone-700 dark:text-stone-300">
                         <Calendar className="w-3.5 h-3.5 text-teal-600" />
@@ -1576,9 +1577,9 @@ export default function AdminProjectPlanning({ currentUser }) {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 justify-between sm:justify-end">
+                      <div className="flex flex-wrap items-center gap-2 justify-between sm:justify-end">
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-medium border shrink-0 ${
                             PRIORITY_BADGES[task.priority]?.bg || PRIORITY_BADGES.medium.bg
                           }`}
                         >
@@ -2354,11 +2355,11 @@ export default function AdminProjectPlanning({ currentUser }) {
       {viewingTask && (
         <div
           onClick={() => setViewingTaskId(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-5 sm:p-6 space-y-5 max-h-[92dvh] overflow-y-auto"
+            className="w-full max-w-2xl bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-4 sm:p-6 space-y-5 max-h-[92dvh] overflow-y-auto overflow-x-hidden"
           >
             {/* Topo: Etapa, Prioridade, Status e Fechar */}
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100 dark:border-slate-700">
@@ -2638,7 +2639,7 @@ export default function AdminProjectPlanning({ currentUser }) {
                                 </div>
                               </div>
                             ) : (
-                              <p className="text-xs text-stone-700 dark:text-stone-200 whitespace-pre-wrap leading-relaxed pl-8">
+                              <p className="text-xs text-stone-700 dark:text-stone-200 whitespace-pre-wrap break-words leading-relaxed pl-0 sm:pl-8">
                                 {renderCommentWithClickableLinks(comment.content)}
                               </p>
                             )}
