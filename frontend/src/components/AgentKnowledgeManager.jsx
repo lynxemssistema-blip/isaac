@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   BookOpen,
   Trash2,
@@ -9,9 +9,9 @@ import {
   ChevronDown,
   ChevronUp,
   Layers,
-  Sparkles,
   Loader2,
-  Feather,
+  Type,
+  UploadCloud,
 } from 'lucide-react';
 import {
   fetchAgentDocuments,
@@ -20,31 +20,76 @@ import {
   fetchDocumentChunks,
 } from '../services/adminApi';
 
-export default function AgentKnowledgeManager({ agent, onUpdated }) {
+function readStudyFilePayload(file) {
+  return new Promise((resolve, reject) => {
+    const lowerName = String(file.name || '').toLowerCase();
+    const isPdf = lowerName.endsWith('.pdf') || file.type === 'application/pdf';
+    const isText =
+      lowerName.endsWith('.txt') ||
+      lowerName.endsWith('.md') ||
+      String(file.type || '').startsWith('text/');
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Não foi possível ler o arquivo "${file.name}".`));
+
+    if (isText) {
+      reader.onload = (ev) => {
+        resolve({
+          title: file.name.replace(/\.[^/.]+$/, '').trim() || file.name,
+          content: String(ev.target?.result || '').trim(),
+          fileBase64: undefined,
+          mimeType: file.type || 'text/plain',
+          fileType: 'file',
+        });
+      };
+      reader.readAsText(file);
+    } else {
+      reader.onload = (ev) => {
+        const dataUrl = String(ev.target?.result || '');
+        const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        resolve({
+          title: file.name.replace(/\.[^/.]+$/, '').trim() || file.name,
+          content: '',
+          fileBase64: b64,
+          mimeType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+          fileType: isPdf ? 'pdf' : 'file',
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+  });
+}
+
+export default function AgentKnowledgeManager({ agent, onUpdated, onCountChange }) {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadStep, setUploadStep] = useState('');
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [fileBase64, setFileBase64] = useState(null);
-  const [mimeType, setMimeType] = useState('text/plain');
   const [mode, setMode] = useState('file'); // 'file' | 'text'
+  const [isDragging, setIsDragging] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState('');
+
+  // Modo "Colar Texto"
+  const [textTitle, setTextTitle] = useState('');
+  const [textContent, setTextContent] = useState('');
+
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Estado para expandir chunks de um documento
+  // Expandir trechos de estudo
   const [expandedDocId, setExpandedDocId] = useState(null);
   const [chunksMap, setChunksMap] = useState({});
   const [loadingChunksDocId, setLoadingChunksDocId] = useState(null);
+
+  const fileInputRef = useRef(null);
 
   const loadDocs = async () => {
     if (!agent?.id) return;
     try {
       setLoading(true);
       const list = await fetchAgentDocuments(agent.id);
-      setDocuments(list || []);
+      const safeList = Array.isArray(list) ? list : [];
+      setDocuments(safeList);
+      onCountChange?.(safeList.length);
     } catch (err) {
       console.error(err);
     } finally {
@@ -53,107 +98,97 @@ export default function AgentKnowledgeManager({ agent, onUpdated }) {
   };
 
   useEffect(() => {
+    setExpandedDocId(null);
+    setChunksMap({});
     loadDocs();
-  }, [agent?.id]);
+  }, [agent?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Manipulação de arquivo local (.pdf, .txt, .md, .doc, .docx)
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleInstantFilesUpload = async (fileList) => {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length || !agent?.id || isUploading) return;
 
-    setTitle(file.name.replace(/\.[^/.]+$/, ''));
-    setSelectedFile(file);
-    setMimeType(file.type || 'text/plain');
+    setErrorMsg('');
+    setFeedback('');
+    setIsUploading(true);
 
-    const isPdf = file.name.endsWith('.pdf') || file.type === 'application/pdf';
-    const isText = file.name.endsWith('.txt') || file.name.endsWith('.md') || file.type.startsWith('text/');
+    let successCount = 0;
+    const failedNames = [];
 
-    if (isText) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setContent(event.target?.result || '');
-        setFileBase64(null);
-      };
-      reader.readAsText(file);
-    } else if (isPdf) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const fullDataUrl = event.target?.result;
-        const base64Only = fullDataUrl?.split(',')[1];
-        setFileBase64(base64Only);
-        setContent('');
-      };
-      reader.readAsDataURL(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const fullDataUrl = event.target?.result;
-        const base64Only = fullDataUrl?.split(',')[1];
-        setFileBase64(base64Only);
-      };
-      reader.readAsDataURL(file);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setUploadProgress(`Enviando ${i + 1} de ${files.length}: ${file.name}...`);
+        try {
+          const payload = await readStudyFilePayload(file);
+          if (!payload.content && !payload.fileBase64) {
+            throw new Error('Arquivo vazio ou ilegível.');
+          }
+          await uploadAgentDocument(agent.id, payload);
+          successCount += 1;
+        } catch (fileErr) {
+          console.error(fileErr);
+          failedNames.push(`${file.name} (${fileErr.message || 'erro'})`);
+        }
+      }
+
+      if (successCount > 0) {
+        setFeedback(
+          successCount === 1
+            ? 'Arquivo enviado e memorizado pelo agente!'
+            : `${successCount} arquivos enviados e memorizados pelo agente!`
+        );
+        setTimeout(() => setFeedback(''), 4500);
+        await loadDocs();
+        onUpdated?.();
+      }
+      if (failedNames.length > 0) {
+        setErrorMsg(`Falha em: ${failedNames.join(', ')}`);
+      }
+    } finally {
+      setIsUploading(false);
+      setUploadProgress('');
     }
   };
 
-  const handleIngest = async (e) => {
+  const handleTextSubmit = async (e) => {
     e.preventDefault();
-    if (!title.trim()) {
-      setErrorMsg('Informe um título descritivo para o material de estudo.');
-      return;
-    }
-
-    if (mode === 'text' && !content.trim()) {
-      setErrorMsg('Cole o conteúdo para o especialista estudar.');
-      return;
-    }
-
-    if (mode === 'file' && !content.trim() && !fileBase64) {
-      setErrorMsg('Selecione um arquivo de estudo válido (.pdf, .txt, .md).');
+    if (!textTitle.trim() || !textContent.trim() || !agent?.id || isUploading) {
+      setErrorMsg('Preencha o título e cole o conteúdo antes de salvar.');
       return;
     }
 
     setErrorMsg('');
     setIsUploading(true);
-    setUploadStep('Processando material de estudo...');
-
+    setUploadProgress('Salvando conteúdo na memória do agente...');
     try {
-      const isPdf = selectedFile?.name?.endsWith('.pdf') || mimeType === 'application/pdf';
-
-      setUploadStep(isPdf ? 'Lendo e extraindo conteúdo do livro...' : 'Memorizando na plataforma...');
-
       await uploadAgentDocument(agent.id, {
-        title: title.trim(),
-        content: content.trim(),
-        fileBase64: fileBase64 || undefined,
-        mimeType: mimeType || 'text/plain',
-        fileType: isPdf ? 'pdf' : (mode === 'file' ? 'file' : 'text'),
+        title: textTitle.trim(),
+        content: textContent.trim(),
+        mimeType: 'text/plain',
+        fileType: 'text',
       });
-
-      setFeedback(`Material "${title}" estudado e memorizado com sucesso pelo especialista!`);
-      setTitle('');
-      setContent('');
-      setSelectedFile(null);
-      setFileBase64(null);
-      loadDocs();
-      if (onUpdated) onUpdated();
-      setTimeout(() => setFeedback(''), 5000);
+      setFeedback(`Estudo "${textTitle.trim()}" memorizado com sucesso!`);
+      setTimeout(() => setFeedback(''), 4500);
+      setTextTitle('');
+      setTextContent('');
+      await loadDocs();
+      onUpdated?.();
     } catch (err) {
-      console.error(err);
-      setErrorMsg(err.message || 'Falha ao ingerir material de estudo');
+      setErrorMsg(err.message || 'Falha ao salvar texto de estudo.');
     } finally {
       setIsUploading(false);
-      setUploadStep('');
+      setUploadProgress('');
     }
   };
 
   const handleDelete = async (docId, docTitle) => {
-    if (!confirm(`Deseja remover o estudo "${docTitle}" da memória do mentor?`)) return;
+    if (!window.confirm(`Remover "${docTitle}" dos estudos deste agente?`)) return;
     try {
       await deleteAgentDocument(agent.id, docId);
-      loadDocs();
-      if (onUpdated) onUpdated();
+      await loadDocs();
+      onUpdated?.();
     } catch (err) {
-      alert(err.message);
+      setErrorMsg(err.message || 'Erro ao excluir estudo.');
     }
   };
 
@@ -162,7 +197,6 @@ export default function AgentKnowledgeManager({ agent, onUpdated }) {
       setExpandedDocId(null);
       return;
     }
-
     setExpandedDocId(docId);
     if (!chunksMap[docId]) {
       try {
@@ -178,167 +212,160 @@ export default function AgentKnowledgeManager({ agent, onUpdated }) {
   };
 
   return (
-    <div className="p-6 sm:p-7 rounded-4xl bg-white/70 dark:bg-slate-800/70 border border-stone-200/80 dark:border-slate-700 shadow-sm space-y-6">
-      {/* CABEÇALHO */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-slate-700/60">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 border border-teal-700/20 dark:border-teal-500/30 flex items-center justify-center text-teal-800 dark:text-teal-400 shrink-0">
-            <BookOpen className="w-5 h-5 stroke-[1.75]" />
-          </div>
-          <div>
-            <h3 className="text-base font-serif font-medium text-stone-900 dark:text-stone-50 flex items-center gap-2">
-              Base de Conhecimento & Estudos: <span className="text-teal-800 dark:text-teal-300 font-semibold">{agent?.name}</span>
-            </h3>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              Faça o mentor estudar livros, artigos e métodos para fundamentar suas reflexões com profundidade.
-            </p>
-          </div>
-        </div>
-
-        <span className="text-xs font-serif px-3 py-1 rounded-full bg-stone-100 dark:bg-slate-700 text-stone-700 dark:text-stone-200 w-fit border border-stone-200 dark:border-slate-600">
-          {documents.length} estudo(s) ativo(s)
+    <div className="space-y-4">
+      {/* BARRA DE MODO RÁPIDO: ARQUIVOS vs COLAR TEXTO */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-stone-600 dark:text-stone-300">
+          Envie PDFs, TXTs ou cole textos para este agente consultar nas conversas.
         </span>
+
+        <div className="inline-flex bg-stone-100 dark:bg-slate-900 rounded-xl p-1 border border-stone-200 dark:border-slate-700 text-xs">
+          <button
+            type="button"
+            onClick={() => setMode('file')}
+            className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              mode === 'file'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+            }`}
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            <span>Enviar Arquivos</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('text')}
+            className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              mode === 'text'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+            }`}
+          >
+            <Type className="w-3.5 h-3.5" />
+            <span>Colar Texto</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
-        <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
+        <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
           <CheckCircle className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300 text-xs flex items-center gap-2">
+        <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* FORMULÁRIO DE INGESTÃO */}
-      <form onSubmit={handleIngest} className="space-y-4 p-5 rounded-3xl bg-stone-50 dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-teal-800 dark:text-teal-400 flex items-center gap-1.5">
-            <Feather className="w-3.5 h-3.5" />
-            + Inserir Material de Estudo
-          </span>
+      {/* ÁREA DE ENVIO */}
+      {mode === 'file' ? (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            handleInstantFilesUpload(e.dataTransfer?.files);
+          }}
+          onClick={() => !isUploading && fileInputRef.current?.click()}
+          className={`border-2 border-dashed rounded-3xl p-6 sm:p-8 text-center cursor-pointer transition ${
+            isDragging
+              ? 'border-teal-500 bg-teal-500/10 scale-[1.01]'
+              : 'border-stone-300 dark:border-slate-700 hover:border-teal-500 bg-stone-50/70 dark:bg-slate-900/60'
+          }`}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.txt,.md,.doc,.docx,.text"
+            onChange={(e) => {
+              handleInstantFilesUpload(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
 
-          <div className="flex bg-white dark:bg-slate-800 rounded-xl p-0.5 border border-stone-200 dark:border-slate-700 text-xs shadow-sm">
-            <button
-              type="button"
-              onClick={() => setMode('file')}
-              className={`px-3 py-1 rounded-lg transition ${
-                mode === 'file' ? 'bg-teal-700 text-white' : 'text-stone-500 hover:text-stone-800 dark:hover:text-white'
-              }`}
-            >
-              Arquivo (PDF / TXT)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('text')}
-              className={`px-3 py-1 rounded-lg transition ${
-                mode === 'text' ? 'bg-teal-700 text-white' : 'text-stone-500 hover:text-stone-800 dark:hover:text-white'
-              }`}
-            >
-              Colar Texto
-            </button>
-          </div>
+          {isUploading ? (
+            <div className="flex flex-col items-center gap-2 py-2">
+              <Loader2 className="w-8 h-8 text-teal-600 dark:text-teal-400 animate-spin" />
+              <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                {uploadProgress || 'Processando arquivo...'}
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <div className="w-12 h-12 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center">
+                <UploadCloud className="w-6 h-6" />
+              </div>
+              <div className="text-sm font-semibold text-stone-800 dark:text-stone-100">
+                Arraste arquivos aqui ou clique para escolher
+              </div>
+              <div className="text-[11px] text-stone-500 dark:text-slate-400">
+                Aceita vários arquivos de uma vez (.pdf, .txt, .md, .doc, .docx) — envio automático imediato
+              </div>
+            </div>
+          )}
         </div>
-
-        <div>
-          <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
-            Título do Livro / Framework
-          </label>
+      ) : (
+        <form
+          onSubmit={handleTextSubmit}
+          className="p-4 rounded-3xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-800 space-y-3"
+        >
           <input
             type="text"
             required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Ex: Livro A Psicologia Financeira - Morgan Housel ou Manual de Vendas High Ticket"
-            className="w-full px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 focus:border-teal-700 text-xs text-stone-800 dark:text-stone-100 placeholder-stone-400 outline-none transition"
+            value={textTitle}
+            onChange={(e) => setTextTitle(e.target.value)}
+            placeholder="Título deste material (ex: Regras de Atendimento)"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 outline-none focus:border-teal-600"
           />
+          <textarea
+            rows={5}
+            required
+            value={textContent}
+            onChange={(e) => setTextContent(e.target.value)}
+            placeholder="Cole aqui o texto, método ou instruções completas..."
+            className="w-full p-3.5 rounded-xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 outline-none focus:border-teal-600 leading-relaxed"
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={isUploading || !textTitle.trim() || !textContent.trim()}
+              className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
+              <span>{isUploading ? 'Salvando...' : 'Salvar Texto'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* LISTA DE ARQUIVOS / ESTUDOS */}
+      <div className="space-y-2.5 pt-2">
+        <div className="flex items-center justify-between text-xs font-semibold text-stone-600 dark:text-slate-300">
+          <span className="flex items-center gap-1.5">
+            <BookOpen className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            Arquivos memorizados
+          </span>
+          <span className="text-[11px] opacity-70">{documents.length} item(ns)</span>
         </div>
 
-        {mode === 'file' ? (
-          <div>
-            <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
-              Selecionar Arquivo (.pdf, .txt, .md, .doc, .docx)
-            </label>
-            <div className="border-2 border-dashed border-stone-300 dark:border-slate-700 hover:border-teal-600 rounded-3xl p-6 text-center cursor-pointer bg-white/60 dark:bg-slate-800/40 transition">
-              <input
-                type="file"
-                accept=".pdf,.txt,.md,.doc,.docx,.text"
-                onChange={handleFileChange}
-                className="hidden"
-                id="study-file-input"
-              />
-              <label htmlFor="study-file-input" className="cursor-pointer flex flex-col items-center gap-2">
-                <FileUp className="w-8 h-8 text-teal-700 dark:text-teal-400" />
-                <span className="text-xs font-medium text-stone-700 dark:text-stone-200">
-                  {selectedFile ? selectedFile.name : 'Clique para carregar o arquivo de estudo'}
-                </span>
-                <span className="text-[10px] text-stone-500">
-                  Formatos aceitos: Livros e artigos em PDF (.pdf) ou texto (.txt, .md)
-                </span>
-              </label>
-            </div>
-
-            {selectedFile && (
-              <div className="flex items-center justify-between text-xs text-teal-800 dark:text-teal-300 mt-2 p-2.5 rounded-2xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/40">
-                <span>✓ {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)</span>
-                <span className="text-[11px] text-stone-500">Pronto para estudo</span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div>
-            <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
-              Conteúdo de Estudo (Cole o texto integral, capítulos ou regras)
-            </label>
-            <textarea
-              rows={6}
-              required
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Cole aqui o conteúdo técnico completo que você quer que este mentor domine..."
-              className="w-full p-4 rounded-2xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 focus:border-teal-700 text-xs font-mono text-stone-800 dark:text-stone-200 outline-none leading-relaxed"
-            />
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={isUploading || !title.trim() || (mode === 'text' ? !content.trim() : (!content && !fileBase64))}
-          className="w-full py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs tracking-wide shadow-md shadow-teal-700/20 transition flex items-center justify-center gap-2 disabled:opacity-50"
-        >
-          {isUploading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{uploadStep || 'Memorizando na plataforma...'}</span>
-            </>
-          ) : (
-            <>
-              <FileUp className="w-4 h-4" />
-              <span>Fazer o Mentor Estudar este Material</span>
-            </>
-          )}
-        </button>
-      </form>
-
-      {/* LISTA DE ESTUDOS ATIVOS */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 flex items-center gap-1.5">
-          <BookOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-          Materiais que este especialista já domina:
-        </h4>
-
         {loading ? (
-          <div className="p-6 text-center text-xs text-stone-500">Carregando base de estudos...</div>
+          <div className="py-6 text-center text-xs text-stone-500">Carregando estudos...</div>
         ) : documents.length === 0 ? (
-          <div className="p-6 rounded-3xl bg-stone-50 dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 text-center text-xs text-stone-500">
-            Nenhum arquivo de estudo vinculado ainda. Envie um livro ou manual acima para especializá-lo!
+          <div className="py-6 px-4 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 text-center text-xs text-stone-500 dark:text-slate-400">
+            Nenhum arquivo enviado ainda para este agente.
           </div>
         ) : (
-          <div className="grid gap-3">
+          <div className="space-y-2">
             {documents.map((doc) => {
               const isExpanded = expandedDocId === doc.id;
               const chunks = chunksMap[doc.id];
@@ -347,21 +374,21 @@ export default function AgentKnowledgeManager({ agent, onUpdated }) {
               return (
                 <div
                   key={doc.id}
-                  className="rounded-3xl bg-stone-50 dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 overflow-hidden transition shadow-sm"
+                  className="rounded-2xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-800 overflow-hidden"
                 >
-                  <div className="p-4 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 border border-teal-700/20 flex items-center justify-center text-teal-800 dark:text-teal-400 shrink-0">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-teal-700/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
                         <FileText className="w-4 h-4" />
                       </div>
-                      <div className="truncate">
-                        <h5 className="font-semibold text-xs text-stone-900 dark:text-stone-100 truncate">{doc.title}</h5>
-                        <div className="text-[10px] text-stone-500 dark:text-stone-400 flex items-center gap-2 mt-0.5">
-                          <span className="text-teal-800 dark:text-teal-300 font-medium">
-                            {doc.total_chunks} fragmentos memorizados
-                          </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs text-stone-900 dark:text-stone-100 truncate">
+                          {doc.title}
+                        </div>
+                        <div className="text-[10.5px] text-stone-500 dark:text-slate-400 flex items-center gap-1.5">
+                          <span>{doc.total_chunks || 0} trechos</span>
                           <span>•</span>
-                          <span>Tipo: {doc.file_type?.toUpperCase() || 'DOCUMENT'}</span>
+                          <span>{String(doc.file_type || 'ARQUIVO').toUpperCase()}</span>
                           <span>•</span>
                           <span>{new Date(doc.created_at).toLocaleDateString('pt-BR')}</span>
                         </div>
@@ -372,45 +399,39 @@ export default function AgentKnowledgeManager({ agent, onUpdated }) {
                       <button
                         type="button"
                         onClick={() => toggleExpandDoc(doc.id)}
-                        className="p-2 text-xs text-stone-500 hover:text-teal-800 dark:hover:text-teal-300 hover:bg-stone-200/50 dark:hover:bg-slate-800 rounded-xl transition flex items-center gap-1"
+                        className="px-2 py-1 text-[11px] text-stone-600 dark:text-slate-300 hover:bg-stone-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1 cursor-pointer"
                       >
                         <Layers className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Ver Trechos</span>
+                        <span className="hidden sm:inline">Ver trechos</span>
                         {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleDelete(doc.id, doc.title)}
-                        title="Excluir estudo"
-                        className="p-2 text-stone-400 hover:text-rose-600 hover:bg-stone-200/50 dark:hover:bg-slate-800 rounded-xl transition"
+                        title="Remover estudo"
+                        className="p-1.5 text-stone-400 hover:text-rose-500 rounded-lg hover:bg-rose-500/10 cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
 
                   {isExpanded && (
-                    <div className="px-4 pb-4 pt-2 border-t border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-850 space-y-2">
-                      <div className="text-[11px] font-medium text-stone-700 dark:text-stone-300 flex items-center justify-between">
-                        <span>Fragmentos de Estudo Ativos:</span>
-                        <span className="text-[10px] text-stone-500">{chunks?.length || doc.total_chunks} fragmento(s)</span>
-                      </div>
-
+                    <div className="px-3.5 pb-3 pt-2 border-t border-stone-200 dark:border-slate-800 space-y-2">
                       {isLoadingChunks ? (
-                        <div className="p-4 text-center text-xs text-stone-500">Carregando trechos...</div>
+                        <div className="py-3 text-center text-xs text-stone-500">Carregando trechos...</div>
                       ) : !chunks || chunks.length === 0 ? (
-                        <div className="p-3 text-xs text-stone-500">Nenhum trecho retornado.</div>
+                        <div className="py-2 text-xs text-stone-500">Nenhum trecho encontrado.</div>
                       ) : (
-                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                           {chunks.map((chunk, idx) => (
                             <div
                               key={chunk.id || idx}
-                              className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-[11px] text-stone-700 dark:text-stone-300 font-serif leading-relaxed"
+                              className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-[11px] text-stone-700 dark:text-slate-300 leading-relaxed"
                             >
-                              <div className="flex items-center justify-between text-[9px] text-stone-400 uppercase pb-1 mb-1 border-b border-stone-200 dark:border-slate-700">
-                                <span>Fragmento #{idx + 1}</span>
-                                <span className="text-teal-700 dark:text-teal-400">Ativo nas Reflexões</span>
+                              <div className="text-[9.5px] uppercase text-stone-400 mb-1">
+                                Trecho #{idx + 1}
                               </div>
                               <p className="whitespace-pre-wrap">{chunk.content}</p>
                             </div>
