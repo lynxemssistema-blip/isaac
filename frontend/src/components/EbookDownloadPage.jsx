@@ -82,7 +82,7 @@ export default function EbookDownloadPage({ token, onBackToHome, onOpenStore }) 
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 flex flex-col items-center justify-center p-6 gap-3">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 flex flex-col items-center justify-center p-6 gap-3">
         <Loader2 className="w-9 h-9 text-teal-700 dark:text-teal-400 animate-spin" />
         <p className="text-sm font-serif text-stone-600 dark:text-stone-300">
           Verificando seu exemplar personalizado da Plataforma ISAAC®...
@@ -92,8 +92,8 @@ export default function EbookDownloadPage({ token, onBackToHome, onOpenStore }) 
   }
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 py-10 px-4 sm:px-6">
-      <div className="max-w-3xl mx-auto space-y-6">
+    <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 py-10 px-4 sm:px-6">
+      <div className="w-full max-w-4xl mx-auto space-y-6">
         {/* BARRA SUPERIOR */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button

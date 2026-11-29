@@ -48,8 +48,52 @@ function toDirectJid(rawJidOrPhone = '') {
   const raw = String(rawJidOrPhone || '').trim();
   if (!raw) return '';
   if (raw.includes('@s.whatsapp.net')) return raw;
+  if (raw.endsWith('@lid')) return raw;
   const digits = normalizeWhatsAppPhone(raw.split('@')[0]);
   return digits ? `${digits}@s.whatsapp.net` : raw;
+}
+
+const phoneToLidMap = new Map();
+
+function registerLidMapping(phoneJid = '', lidJid = '') {
+  const cleanPhone = toDirectJid(phoneJid);
+  const cleanLid = String(lidJid || '').trim();
+  if (!cleanPhone.endsWith('@s.whatsapp.net') || !cleanLid.endsWith('@lid')) return;
+
+  const keys = [cleanPhone];
+  const comp = extractComparablePhoneKey(cleanPhone);
+  if (comp) keys.push(`comp:${comp}`);
+
+  for (const k of keys) {
+    if (!phoneToLidMap.has(k)) phoneToLidMap.set(k, new Set());
+    phoneToLidMap.get(k).add(cleanLid);
+  }
+}
+
+function getKnownLidsForPhone(phoneJid = '') {
+  const cleanPhone = toDirectJid(phoneJid);
+  const result = new Set();
+  if (cleanPhone && phoneToLidMap.has(cleanPhone)) {
+    phoneToLidMap.get(cleanPhone).forEach((l) => result.add(l));
+  }
+  const comp = extractComparablePhoneKey(cleanPhone);
+  if (comp && phoneToLidMap.has(`comp:${comp}`)) {
+    phoneToLidMap.get(`comp:${comp}`).forEach((l) => result.add(l));
+  }
+  return Array.from(result);
+}
+
+function getBrazilAlternateJid(jid = '') {
+  const clean = toDirectJid(jid);
+  if (!clean.endsWith('@s.whatsapp.net')) return '';
+  const digits = clean.split('@')[0].replace(/\D/g, '');
+  if (/^55\d{10}$/.test(digits)) {
+    return `${digits.slice(0, 4)}9${digits.slice(4)}@s.whatsapp.net`;
+  }
+  if (/^55\d{2}9\d{8}$/.test(digits)) {
+    return `${digits.slice(0, 4)}${digits.slice(5)}@s.whatsapp.net`;
+  }
+  return '';
 }
 
 function normalizeAttendanceTuple({ aiEnabled, humanEnabled, mode } = {}) {
@@ -667,21 +711,41 @@ export async function getSuperAdminWhatsWebBootstrap() {
     return ec;
   });
 
-  // Mescla chats ao vivo da Evolution API (@s.whatsapp.net) com metadados do banco
+  // Mescla chats ao vivo da Evolution API (@s.whatsapp.net e @lid com remoteJidAlt) com metadados do banco
   const chatMap = new Map();
   for (const rawChat of rawEvoChats) {
     const rawJid = String(rawChat?.remoteJid || rawChat?.id || '').trim();
-    if (!rawJid || !rawJid.endsWith('@s.whatsapp.net')) continue;
-    const comp = extractComparablePhoneKey(rawJid);
-    const matched = contactByJid.get(rawJid) || (comp ? contactByComp.get(comp) : null) || null;
-    const phoneMeta = parseUniversalPhone(rawJid);
+    if (!rawJid) continue;
+
+    let phoneJid = '';
+    if (rawJid.endsWith('@s.whatsapp.net')) {
+      phoneJid = rawJid;
+    } else if (rawJid.endsWith('@lid')) {
+      const altCandidate = String(
+        rawChat?.lastMessage?.key?.remoteJidAlt ||
+          rawChat?.remoteJidAlt ||
+          ''
+      ).trim();
+      const normalizedAlt = toDirectJid(altCandidate);
+      if (!normalizedAlt.endsWith('@s.whatsapp.net')) continue;
+      phoneJid = normalizedAlt;
+      registerLidMapping(phoneJid, rawJid);
+    } else {
+      continue;
+    }
+
+    const comp = extractComparablePhoneKey(phoneJid);
+    const matched = contactByJid.get(phoneJid) || (comp ? contactByComp.get(comp) : null) || null;
+    const canonicalJid = matched?.jid || phoneJid;
+    const phoneMeta = parseUniversalPhone(canonicalJid);
 
     const parsedLast = rawChat?.lastMessage
       ? extractMessageContentFromRecord(rawChat.lastMessage)
       : null;
     const tsSec = Number(rawChat?.lastMessage?.messageTimestamp || 0);
-    const lastMessageAt = tsSec
-      ? new Date(tsSec * 1000).toISOString()
+    const tsMs = tsSec > 1e12 ? tsSec : tsSec * 1000;
+    const candidateLastAt = tsMs
+      ? new Date(tsMs).toISOString()
       : rawChat?.updatedAt || matched?.lastOutreachAt || null;
 
     const baseAtt = matched
@@ -692,21 +756,46 @@ export async function getSuperAdminWhatsWebBootstrap() {
         }
       : normalizeAttendanceTuple({ mode: 'both' });
 
-    chatMap.set(rawJid, {
-      jid: rawJid,
+    const candidateText = parsedLast?.previewText || parsedLast?.text || '';
+    const candidateType = parsedLast?.messageType || 'text';
+    const candidateFromMe = Boolean(rawChat?.lastMessage?.key?.fromMe);
+    const candidateUnread = Number(rawChat?.unreadCount || 0);
+    const candidatePic = rawChat?.profilePicUrl || matched?.profilePicUrl || null;
+    const candidateDisplayName =
+      matched?.displayName ||
+      rawChat?.pushName ||
+      phoneMeta.displayFormatted ||
+      canonicalJid.split('@')[0];
+
+    const existing = chatMap.get(canonicalJid);
+    if (existing) {
+      const existingTs = existing.lastMessageAt ? new Date(existing.lastMessageAt).getTime() : 0;
+      const incomingTs = candidateLastAt ? new Date(candidateLastAt).getTime() : 0;
+      if (incomingTs > existingTs || (!existing.lastMessageText && candidateText)) {
+        if (candidateText) existing.lastMessageText = candidateText;
+        if (candidateType) existing.lastMessageType = candidateType;
+        existing.lastMessageFromMe = candidateFromMe;
+        if (candidateLastAt) existing.lastMessageAt = candidateLastAt;
+      }
+      existing.unreadCount = Math.max(Number(existing.unreadCount || 0), candidateUnread);
+      if (!existing.profilePicUrl && candidatePic) existing.profilePicUrl = candidatePic;
+      if ((!existing.displayName || /^\+?\d[\d\s()-]+$/.test(existing.displayName)) && rawChat?.pushName) {
+        existing.displayName = matched?.displayName || rawChat.pushName || existing.displayName;
+      }
+      continue;
+    }
+
+    chatMap.set(canonicalJid, {
+      jid: canonicalJid,
       contactId: matched?.contactId || null,
-      phoneDigits: matched?.phoneDigits || rawJid.split('@')[0],
-      formattedPhone: matched?.formattedPhone || phoneMeta.displayFormatted || rawJid.split('@')[0],
+      phoneDigits: matched?.phoneDigits || canonicalJid.split('@')[0],
+      formattedPhone: matched?.formattedPhone || phoneMeta.displayFormatted || canonicalJid.split('@')[0],
       countryFlag: matched?.countryFlag || phoneMeta.flag || '🇧🇷',
       countryName: matched?.countryName || phoneMeta.country || 'Brasil',
       isInternational: matched ? matched.isInternational : !phoneMeta.isBrazil,
-      displayName:
-        matched?.displayName ||
-        rawChat?.pushName ||
-        phoneMeta.displayFormatted ||
-        rawJid.split('@')[0],
+      displayName: candidateDisplayName,
       firstName: matched?.firstName || '',
-      profilePicUrl: rawChat?.profilePicUrl || matched?.profilePicUrl || null,
+      profilePicUrl: candidatePic,
       isRegisteredUser: Boolean(matched?.isRegisteredUser),
       appUserId: matched?.appUserId || null,
       appEmail: matched?.appEmail || null,
@@ -716,11 +805,11 @@ export async function getSuperAdminWhatsWebBootstrap() {
       humanEnabled: baseAtt.humanEnabled,
       attendanceMode: baseAtt.attendanceMode,
       groupIds: matched?.groupIds || [],
-      lastMessageText: parsedLast?.previewText || parsedLast?.text || '',
-      lastMessageType: parsedLast?.messageType || 'text',
-      lastMessageFromMe: Boolean(rawChat?.lastMessage?.key?.fromMe),
-      lastMessageAt,
-      unreadCount: Number(rawChat?.unreadCount || 0),
+      lastMessageText: candidateText,
+      lastMessageType: candidateType,
+      lastMessageFromMe: candidateFromMe,
+      lastMessageAt: candidateLastAt,
+      unreadCount: candidateUnread,
       hasLiveChat: true,
     });
   }
@@ -833,20 +922,84 @@ export async function getSuperAdminWhatsWebMessages(rawJid, limit = 80) {
   if (!targetJid) throw new Error('JID inválido.');
 
   const safeLimit = Math.max(10, Math.min(250, Number(limit) || 80));
-  let normalized = [];
+  const altBrJid = getBrazilAlternateJid(targetJid);
+  const candidatePhoneJids = Array.from(new Set([targetJid, altBrJid].filter(Boolean)));
+  const normalized = [];
   const rawReactions = [];
 
-  try {
-    const evoResp = await evolutionPostJson(
-      `/chat/findMessages/${encodeURIComponent(cfg.instanceName)}`,
-      { where: { key: { remoteJid: targetJid } }, limit: safeLimit },
-      10000
-    );
-    const records = Array.isArray(evoResp)
-      ? evoResp
-      : evoResp?.messages?.records || evoResp?.records || [];
+  const fetchEvoRecords = async (whereClause) => {
+    try {
+      const evoResp = await evolutionPostJson(
+        `/chat/findMessages/${encodeURIComponent(cfg.instanceName)}`,
+        { where: whereClause, limit: safeLimit },
+        10000
+      );
+      return Array.isArray(evoResp)
+        ? evoResp
+        : evoResp?.messages?.records || evoResp?.records || [];
+    } catch {
+      return [];
+    }
+  };
 
-    for (const rec of records) {
+  try {
+    // 1. Busca direta por remoteJid e por remoteJidAlt (@s.whatsapp.net + variante 9º dígito BR)
+    const primaryQueries = [];
+    for (const pJid of candidatePhoneJids) {
+      primaryQueries.push(fetchEvoRecords({ key: { remoteJid: pJid } }));
+      primaryQueries.push(fetchEvoRecords({ key: { remoteJidAlt: pJid } }));
+    }
+
+    const knownLids = new Set();
+    for (const pJid of candidatePhoneJids) {
+      getKnownLidsForPhone(pJid).forEach((l) => knownLids.add(l));
+    }
+
+    const primaryResults = await Promise.all(primaryQueries);
+    const allRecords = [];
+    for (const batch of primaryResults) {
+      for (const rec of batch) {
+        allRecords.push(rec);
+        const recRemote = String(rec?.key?.remoteJid || '').trim();
+        if (recRemote.endsWith('@lid')) {
+          knownLids.add(recRemote);
+          registerLidMapping(targetJid, recRemote);
+        }
+      }
+    }
+
+    // 2. Descobre @lid via /chat/findChats se ainda não mapeado em memória
+    if (knownLids.size === 0) {
+      const evoChats = await evolutionPostJson(
+        `/chat/findChats/${encodeURIComponent(cfg.instanceName)}`,
+        {},
+        6500
+      ).catch(() => []);
+      const compTarget = extractComparablePhoneKey(targetJid);
+      for (const rc of Array.isArray(evoChats) ? evoChats : []) {
+        const rj = String(rc?.remoteJid || rc?.id || '').trim();
+        const rAlt = String(rc?.lastMessage?.key?.remoteJidAlt || rc?.remoteJidAlt || '').trim();
+        if (rj.endsWith('@lid') && rAlt) {
+          const compAlt = extractComparablePhoneKey(rAlt);
+          if (candidatePhoneJids.includes(toDirectJid(rAlt)) || (compTarget && compAlt === compTarget)) {
+            knownLids.add(rj);
+            registerLidMapping(targetJid, rj);
+          }
+        }
+      }
+    }
+
+    // 3. Busca histórico completo de cada @lid vinculado (inclui todas as mensagens recebidas pelo usuário!)
+    if (knownLids.size > 0) {
+      const lidBatches = await Promise.all(
+        Array.from(knownLids).map((lidJid) => fetchEvoRecords({ key: { remoteJid: lidJid } }))
+      );
+      for (const batch of lidBatches) {
+        allRecords.push(...batch);
+      }
+    }
+
+    for (const rec of allRecords) {
       const content = extractMessageContentFromRecord(rec);
       const tsSec = Number(rec?.messageTimestamp || 0);
       const tsMs = tsSec > 1e12 ? tsSec : tsSec * 1000;
@@ -883,67 +1036,80 @@ export async function getSuperAdminWhatsWebMessages(rawJid, limit = 80) {
       });
     }
   } catch {
-    normalized = [];
+    // fallback Supabase abaixo garantirá continuidade
   }
 
-  // Fallback p/ histórico salvo no Supabase se a Evolution estiver desconectada ou sem cache
-  if (normalized.length === 0) {
+  // Fallback complementar no Supabase (preserva histórico anterior e eventos recentes caso algum lado não venha do cache da Evolution)
+  try {
     const { data: evRows } = await supabaseAdmin
       .from('izaque_whatsapp_webhook_events')
       .select('id, from_me, message_text, event_type, created_at, payload')
-      .eq('remote_jid', targetJid)
-      .neq('event_type', SYSTEM_EVO_CONFIG_EVENT_TYPE)
-      .like('remote_jid', '%@s.whatsapp.net')
+      .in('remote_jid', candidatePhoneJids)
+      .in('event_type', ['MESSAGES_UPSERT', 'SEND_MESSAGE', 'WHATSWEB_MANUAL_SEND'])
       .order('created_at', { ascending: false })
       .limit(safeLimit);
 
-    normalized = (evRows || [])
-      .filter((r) => r.message_text || r.payload?.messageType)
-      .map((r) => {
-        const rawType = String(r.payload?.messageType || 'text').toLowerCase();
-        let messageType = 'text';
-        if (rawType.includes('image')) messageType = 'image';
-        else if (rawType.includes('audio')) messageType = 'audio';
-        else if (rawType.includes('video')) messageType = 'video';
-        else if (rawType.includes('document')) messageType = 'document';
-        else if (rawType.includes('sticker')) messageType = 'sticker';
+    for (const r of evRows || []) {
+      if (!r.message_text && !r.payload?.messageType && !r.payload?.caption) continue;
+      const rawType = String(r.payload?.messageType || 'text').toLowerCase();
+      let messageType = 'text';
+      if (rawType.includes('image')) messageType = 'image';
+      else if (rawType.includes('audio')) messageType = 'audio';
+      else if (rawType.includes('video')) messageType = 'video';
+      else if (rawType.includes('document')) messageType = 'document';
+      else if (rawType.includes('sticker')) messageType = 'sticker';
 
-        const keyObj = r.payload?.key?.id ? r.payload.key : null;
-        const hasMedia =
-          messageType !== 'text' && Boolean(keyObj);
+      const keyObj = r.payload?.key?.id ? r.payload.key : null;
+      const hasMedia = messageType !== 'text' && Boolean(keyObj);
+      const caption = r.payload?.caption || '';
+      const text =
+        messageType === 'audio' || messageType === 'sticker'
+          ? ''
+          : caption || r.message_text || '';
+      const evTsMs = new Date(r.created_at).getTime();
+      const evFromMe = Boolean(r.from_me);
 
-        const caption = r.payload?.caption || '';
-        const text =
-          messageType === 'audio' || messageType === 'sticker'
-            ? ''
-            : caption || r.message_text || '';
-
-        return {
-          id: keyObj?.id || r.id,
-          fromMe: Boolean(r.from_me),
-          pushName: r.payload?.pushName || '',
-          messageType,
-          text,
-          caption,
-          previewText: r.message_text || caption || '',
-          hasMedia,
-          mediaKey: hasMedia ? keyObj : null,
-          mediaMeta: r.payload?.mediaMeta || null,
-          quoted: null,
-          location: null,
-          contactCard: null,
-          reactions: [],
-          timestampMs: new Date(r.created_at).getTime(),
-          timestampIso: r.created_at,
-          status: r.payload?.status || null,
-        };
+      const alreadyEquivalent = normalized.some((existing) => {
+        if (keyObj?.id && existing.id === keyObj.id) return true;
+        if (existing.fromMe !== evFromMe) return false;
+        if (Math.abs(existing.timestampMs - evTsMs) > 20000) return false;
+        if (existing.messageType === messageType && existing.text === text) return true;
+        if (messageType === 'audio' && existing.messageType === 'audio') return true;
+        return false;
       });
+      if (alreadyEquivalent) continue;
+
+      normalized.push({
+        id: keyObj?.id || r.id,
+        fromMe: evFromMe,
+        pushName: r.payload?.pushName || '',
+        messageType,
+        text,
+        caption,
+        previewText: r.message_text || caption || '',
+        hasMedia,
+        mediaKey: hasMedia ? keyObj : null,
+        mediaMeta: r.payload?.mediaMeta || null,
+        quoted: null,
+        location: null,
+        contactCard: null,
+        reactions: [],
+        timestampMs: evTsMs,
+        timestampIso: r.created_at,
+        status: r.payload?.status || null,
+      });
+    }
+  } catch {
+    // segue apenas com os registros retornados pela Evolution API
   }
 
   // Deduplica por id e ordena em ordem cronológica ascendente
   const uniqueMap = new Map();
   for (const item of normalized) {
-    uniqueMap.set(item.id, item);
+    const prevItem = uniqueMap.get(item.id);
+    if (!prevItem || (item.hasMedia && !prevItem.hasMedia) || (!prevItem.text && item.text)) {
+      uniqueMap.set(item.id, item);
+    }
   }
 
   // Aplica reações às respectivas mensagens alvo (última reação por lado fromMe vence)
@@ -963,6 +1129,7 @@ export async function getSuperAdminWhatsWebMessages(rawJid, limit = 80) {
 }
 
 export async function getSuperAdminWhatsWebMedia({ key } = {}) {
+  await hydrateEvolutionConfigFromDb().catch(() => {});
   const cfg = getEvoApiCfg();
   if (!key || !key.id) {
     throw new Error('Chave da mensagem necessária para carregar a mídia.');

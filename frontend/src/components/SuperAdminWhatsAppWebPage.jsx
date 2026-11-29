@@ -70,6 +70,45 @@ import {
 import WhatsappCustomTemplateModal from './WhatsappCustomTemplateModal';
 import { THEMES, ALL_THEMES, getCurrentTheme, saveAppTheme } from '../services/themeService';
 
+function getAvatarInitials(name = '') {
+  const parts = String(name || '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return (parts[0] || 'W').slice(0, 2).toUpperCase();
+}
+
+function ContactAvatar({ src, name, sizeClass = 'w-10 h-10', textClass = 'text-sm' }) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  if (!src || imgError) {
+    return (
+      <div
+        className={`${sizeClass} rounded-full bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200 font-bold ${textClass} flex items-center justify-center shrink-0 border border-stone-300/60 dark:border-slate-600/60 select-none`}
+      >
+        {getAvatarInitials(name)}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={name || 'Contato'}
+      onError={() => setImgError(true)}
+      className={`${sizeClass} rounded-full object-cover shrink-0 bg-stone-200 dark:bg-slate-700`}
+    />
+  );
+}
+
 const OFFICIAL_INVITE_IMAGE_OPTIONS = [
   {
     id: 'og-cover',
@@ -971,7 +1010,7 @@ export default function SuperAdminWhatsAppWebPage({
   // Guardas de Autenticação & Permissão Exclusiva SuperAdmin
   if (loadingProfile) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
         <div className="text-center space-y-3">
           <Loader2 className="w-8 h-8 text-teal-600 dark:text-teal-400 animate-spin mx-auto" />
           <p className="text-xs text-stone-500 dark:text-slate-400">Verificando credenciais SuperAdmin do WhatsWeb ISAAC...</p>
@@ -982,7 +1021,7 @@ export default function SuperAdminWhatsAppWebPage({
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
         <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 shadow-2xl text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-teal-700/10 border border-teal-700/20 text-teal-700 dark:text-teal-400 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
@@ -1014,7 +1053,7 @@ export default function SuperAdminWhatsAppWebPage({
 
   if (!isSuperAdmin) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
         <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800/70 shadow-2xl text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-7 h-7" />
@@ -1104,7 +1143,7 @@ export default function SuperAdminWhatsAppWebPage({
     <div className={`h-[100dvh] w-full overflow-hidden flex flex-col font-sans ${shellBg}`}>
       {/* TOASTS & ERROS FLUTUANTES */}
       {(toastMsg || errorMsg) && (
-        <div className="fixed top-3 right-3 z-50 max-w-md space-y-2">
+        <div className="fixed top-3 right-3 z-50 max-w-[calc(100vw-1.5rem)] sm:max-w-md space-y-2">
           {toastMsg && (
             <div className="px-4 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
               <Check className="w-4 h-4 shrink-0" />
@@ -1129,7 +1168,7 @@ export default function SuperAdminWhatsAppWebPage({
         <aside
           className={`${
             hasOpenConversation ? 'hidden md:flex' : 'flex'
-          } w-full md:w-[370px] lg:w-[410px] flex-col border-r shrink-0 min-h-0 ${sidebarBg}`}
+          } w-full md:w-[320px] lg:w-[360px] xl:w-[400px] 2xl:w-[440px] flex-col border-r shrink-0 min-h-0 ${sidebarBg}`}
         >
           {/* TOPBAR ESQUERDA */}
           <div className={`px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0 ${headerBg}`}>
@@ -1143,9 +1182,9 @@ export default function SuperAdminWhatsAppWebPage({
                 <ArrowLeft className="w-4 h-4" />
               </button>
               <img
-                src="/invite-isaac-black.jpg"
+                src="/isaac-app-icon.png"
                 alt="ISAAC"
-                className="w-9 h-9 rounded-full object-cover border border-teal-500/40 shrink-0"
+                className="w-9 h-9 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -1427,20 +1466,12 @@ export default function SuperAdminWhatsAppWebPage({
                         : 'hover:bg-stone-50 dark:hover:bg-slate-700/40'
                     }`}
                   >
-                    {c.profilePicUrl ? (
-                      <img
-                        src={c.profilePicUrl}
-                        alt={c.displayName}
-                        className="w-11 h-11 rounded-full object-cover shrink-0 bg-stone-200 dark:bg-slate-700"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                      />
-                    ) : (
-                      <div className="w-11 h-11 rounded-full bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200 font-bold text-sm flex items-center justify-center shrink-0">
-                        {(c.displayName || 'W').slice(0, 1).toUpperCase()}
-                      </div>
-                    )}
+                    <ContactAvatar
+                      src={c.profilePicUrl}
+                      name={c.displayName}
+                      sizeClass="w-11 h-11"
+                      textClass="text-xs"
+                    />
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-2">
@@ -1564,17 +1595,12 @@ export default function SuperAdminWhatsAppWebPage({
                       <ArrowLeft className="w-4 h-4" />
                     </button>
 
-                    <div className="w-10 h-10 rounded-full bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200 font-bold text-sm flex items-center justify-center shrink-0 overflow-hidden">
-                      {activeContact.profilePicUrl ? (
-                        <img
-                          src={activeContact.profilePicUrl}
-                          alt={activeContact.displayName}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        (activeContact.displayName || 'W').slice(0, 1).toUpperCase()
-                      )}
-                    </div>
+                    <ContactAvatar
+                      src={activeContact.profilePicUrl}
+                      name={activeContact.displayName}
+                      sizeClass="w-10 h-10"
+                      textClass="text-xs"
+                    />
 
                     <div className="min-w-0">
                       {editingName ? (
@@ -1782,7 +1808,7 @@ export default function SuperAdminWhatsAppWebPage({
                     Nenhuma mensagem recente encontrada neste histórico. Envie a primeira mensagem abaixo!
                   </div>
                 ) : (
-                  <div className="max-w-4xl mx-auto">
+                  <div className="w-full max-w-5xl 2xl:max-w-6xl mx-auto">
                     {messages.length >= msgLimit && msgLimit < 240 && (
                       <div className="flex justify-center mb-3">
                         <button
@@ -2415,7 +2441,7 @@ export default function SuperAdminWhatsAppWebPage({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveGroupModal}
-            className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 p-6 space-y-4 text-stone-900 dark:text-stone-100 shadow-2xl"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 p-6 space-y-4 text-stone-900 dark:text-stone-100 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-serif font-bold">

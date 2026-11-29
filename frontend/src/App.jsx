@@ -826,7 +826,7 @@ export default function App() {
   // BLOQUEIO DE ACESSO PELO SUPERADMIN
   if (user && profile && profile.is_active === false) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 text-center font-sans">
+      <div className="min-h-[100dvh] w-full flex items-center justify-center p-6 bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 text-center font-sans">
         <div className="max-w-md p-8 sm:p-10 rounded-4xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 shadow-2xl space-y-4 animate-fadeIn">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto shadow-sm">
             <AlertTriangle className="w-7 h-7" />
@@ -875,7 +875,7 @@ export default function App() {
   return (
     <div
       className={`bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 flex flex-col font-sans selection:bg-teal-700/20 selection:text-teal-900 dark:selection:text-teal-200 transition-colors duration-300 ${
-        activeTab === 'chat' ? 'h-ios-dvh max-h-[100dvh] overflow-hidden' : 'min-h-ios-dvh pb-20 md:pb-0'
+        activeTab === 'chat' ? 'h-ios-dvh max-h-[100dvh] overflow-hidden' : 'min-h-ios-dvh pb-20 lg:pb-0'
       }`}
     >
       {/* ONBOARDING DO GUIA (Primeiro Acesso) */}
@@ -889,7 +889,7 @@ export default function App() {
       )}
 
       {/* BARRA SUPERIOR FIXA (NAVBAR) - Permanece sempre visível no topo da tela durante a navegação */}
-      <div className={`sticky top-0 z-50 w-full shrink-0 ${activeTab === 'chat' ? 'hidden md:block' : ''}`}>
+      <div className={`sticky top-0 z-50 w-full shrink-0 ${activeTab === 'chat' ? 'hidden lg:block' : ''}`}>
         <Navbar
           user={user}
           profile={profile}
@@ -909,7 +909,7 @@ export default function App() {
       </div>
 
       {/* ROTEAMENTO PRINCIPAL */}
-      <main className={`flex-1 flex flex-col ${activeTab === 'chat' ? 'min-h-0 overflow-hidden' : ''}`}>
+      <main className={`flex-1 flex flex-col w-full min-w-0 ${activeTab === 'chat' ? 'min-h-0 overflow-hidden' : ''}`}>
         {activeTab === 'landing' && (
           <LandingPage
             onStartChat={handleStartChat}

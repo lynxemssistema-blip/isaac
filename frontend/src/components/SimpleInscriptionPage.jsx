@@ -172,8 +172,8 @@ export default function SimpleInscriptionPage({ onBackToHome }) {
       <div className="w-full max-w-md bg-white dark:bg-slate-900/95 border border-stone-200/90 dark:border-slate-800 rounded-4xl shadow-2xl p-6 sm:p-9 space-y-6 animate-fadeIn">
         {/* Cabeçalho */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 border border-teal-700/20 dark:border-teal-500/30 text-teal-800 dark:text-teal-400 shadow-sm mb-1">
-            <Feather className="w-6 h-6 stroke-[1.75]" />
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl overflow-hidden border border-black/10 dark:border-white/15 shadow-sm mb-1">
+            <img src="/isaac-app-icon.png" alt="Plataforma ISAAC" className="w-full h-full object-cover" />
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-serif font-medium tracking-tight text-stone-900 dark:text-stone-50">

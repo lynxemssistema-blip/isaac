@@ -725,15 +725,15 @@ export default function CreativeTroubleLab({ user, profile, onBackToChat }) {
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 [overflow-x:clip]">
+    <div className="w-full max-w-7xl 2xl:max-w-[1520px] mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-6 space-y-6 [overflow-x:clip]">
       {/* HEADER PRINCIPAL */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-6 rounded-3xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-800 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-2xl bg-teal-600/10 text-teal-600 dark:text-teal-400">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="p-2 rounded-2xl bg-teal-600/10 text-teal-600 dark:text-teal-400 shrink-0">
               <Compass className="w-6 h-6" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100 font-serif">
                 Laboratório do Incômodo Criativo
               </h1>

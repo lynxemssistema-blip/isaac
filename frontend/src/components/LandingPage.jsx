@@ -55,7 +55,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
   }, []);
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 [overflow-x:clip] transition-colors duration-300 font-sans selection:bg-teal-700/20 selection:text-teal-900 dark:selection:text-teal-200">
+    <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 [overflow-x:clip] transition-colors duration-300 font-sans selection:bg-teal-700/20 selection:text-teal-900 dark:selection:text-teal-200">
       {/* GLOW DECORATIVO SUAVE & ORGÂNICO (Sem tons neon/cibernéticos) */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[640px] overflow-hidden pointer-events-none -z-10">
         <div className="absolute top-[-15%] left-1/4 w-[550px] h-[450px] bg-teal-600/10 dark:bg-teal-500/10 blur-[130px] rounded-full" />
@@ -63,7 +63,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
       </div>
 
       {/* 1. SEÇÃO PRINCIPAL (HERO) */}
-      <section className="relative pt-6 sm:pt-9 pb-4 sm:pb-6 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto text-center">
+      <section className="relative pt-6 sm:pt-9 pb-4 sm:pb-6 px-4 sm:px-6 lg:px-8 w-full max-w-7xl 2xl:max-w-[1440px] mx-auto text-center">
         {/* Título Principal Humanizado */}
         <h1 className="text-3xl sm:text-5xl lg:text-6xl font-serif font-normal tracking-tight text-stone-900 dark:text-stone-50 max-w-4xl mx-auto leading-[1.16]">
           Desate os nós da sua mente.{' '}
@@ -109,7 +109,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
 
       {/* 1.1 APRESENTAÇÃO DO IDEALIZADOR DO ISAAC (NO INÍCIO DA PÁGINA) */}
       {systemSettings?.show_landing_creator !== false && (!creator || creator.is_visible !== false) && (
-        <section id="idealizador" className="pt-3 sm:pt-4 pb-8 sm:pb-10 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto scroll-mt-12">
+        <section id="idealizador" className="pt-3 sm:pt-4 pb-8 sm:pb-10 px-4 sm:px-6 lg:px-8 w-full max-w-7xl 2xl:max-w-[1440px] mx-auto scroll-mt-12">
           <div className="p-5 sm:p-8 rounded-3xl sm:rounded-4xl bg-white dark:bg-slate-800/80 border border-stone-200/80 dark:border-slate-700/80 shadow-lg relative overflow-hidden">
             {/* Efeito orgânico sutil de fundo */}
             <div className="absolute top-0 right-0 w-72 h-72 bg-teal-600/5 dark:bg-teal-500/10 rounded-full blur-3xl pointer-events-none -mr-24 -mt-24" />
@@ -249,7 +249,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
       {/* 2. QUEM É ISAAC E O QUE ELE FAZ POR VOCÊ */}
       {systemSettings?.show_landing_features !== false && (
         <section id="quem-e-isaac" className="py-9 sm:py-11 bg-stone-100/60 dark:bg-slate-800/30 border-y border-stone-200/80 dark:border-slate-800 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-5xl mx-auto space-y-7 sm:space-y-8">
+          <div className="w-full max-w-7xl 2xl:max-w-[1440px] mx-auto space-y-7 sm:space-y-8">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <span className="text-xs font-semibold uppercase tracking-widest text-teal-800 dark:text-teal-400">
                 A Proposta da Plataforma
@@ -306,7 +306,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
       {/* 3. ESPAÇO DE CONFIANÇA: SIGILO ABSOLUTO, NÃO JULGAMENTO & VANTAGENS */}
       {systemSettings?.show_landing_security !== false && (
         <section id="sigilo-seguranca" className="py-9 sm:py-11 bg-stone-100/70 dark:bg-slate-800/40 border-b border-stone-200/80 dark:border-slate-800 px-4 sm:px-6 lg:px-8 scroll-mt-12">
-          <div className="max-w-6xl mx-auto space-y-7 sm:space-y-8">
+          <div className="w-full max-w-7xl 2xl:max-w-[1440px] mx-auto space-y-7 sm:space-y-8">
             <div className="text-center max-w-3xl mx-auto space-y-2.5">
               <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/40 text-xs font-serif text-teal-800 dark:text-teal-300">
                 <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
@@ -456,7 +456,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
 
       {/* 4. COMO FUNCIONA A EXPERIÊNCIA */}
       {systemSettings?.show_landing_steps !== false && (
-        <section className="py-9 sm:py-11 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto">
+        <section className="py-9 sm:py-11 px-4 sm:px-6 lg:px-8 w-full max-w-7xl 2xl:max-w-[1440px] mx-auto">
           <div className="space-y-6 sm:space-y-7">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <span className="text-xs font-semibold uppercase tracking-widest text-teal-800 dark:text-teal-400">
@@ -502,7 +502,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
 
       {/* 4.5 TRILHAS DE CLAREZA & LABORATÓRIO DO INCÔMODO CRIATIVO (SEO & GEO TOPICAL HUB) */}
       <section id="trilhas-de-clareza" className="py-9 sm:py-11 bg-stone-100/60 dark:bg-slate-800/30 border-y border-stone-200/80 dark:border-slate-800 px-4 sm:px-6 lg:px-8 scroll-mt-12">
-        <div className="max-w-6xl mx-auto space-y-7 sm:space-y-8">
+        <div className="w-full max-w-7xl 2xl:max-w-[1440px] mx-auto space-y-7 sm:space-y-8">
           <div className="text-center max-w-3xl mx-auto space-y-2">
             <span className="text-xs font-semibold uppercase tracking-widest text-teal-800 dark:text-teal-400">
               Caminhos de Aprofundamento
@@ -549,7 +549,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
       </section>
 
       {/* 4.6 PLANOS DA PLATAFORMA ISAAC — CARD GRÁTIS VS CARD PAGO + OPÇÃO DE PAGAMENTO ASAAS */}
-      <section id="planos" className="py-9 sm:py-11 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto scroll-mt-12">
+      <section id="planos" className="py-9 sm:py-11 px-4 sm:px-6 lg:px-8 w-full max-w-7xl 2xl:max-w-[1440px] mx-auto scroll-mt-12">
         <div className="space-y-7 sm:space-y-8">
           <div className="text-center max-w-3xl mx-auto space-y-2">
             <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/40 text-xs font-serif text-emerald-800 dark:text-emerald-300">
@@ -729,7 +729,7 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
       <LandingEbooksShowcase onOpenEbookStore={onOpenEbookStore} />
 
       {/* 4.8 PERGUNTAS FREQUENTES (AEO — RESPOSTAS DIRETAS E CITÁVEIS) */}
-      <section id="perguntas-frequentes" className="py-9 sm:py-11 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto scroll-mt-12">
+      <section id="perguntas-frequentes" className="py-9 sm:py-11 px-4 sm:px-6 lg:px-8 w-full max-w-5xl mx-auto scroll-mt-12">
         <div className="space-y-6 sm:space-y-7">
           <div className="text-center max-w-2xl mx-auto space-y-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/40 text-xs font-serif text-teal-800 dark:text-teal-300">
@@ -768,10 +768,10 @@ export default function LandingPage({ onStartChat, onOpenPlans, user, systemSett
 
       {/* 5. CONVITE FINAL DE ENTRADA NA PLATAFORMA */}
       {systemSettings?.show_landing_cta !== false && (
-        <section className="py-8 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto text-center">
+        <section className="py-8 sm:py-10 px-4 sm:px-6 lg:px-8 w-full max-w-5xl mx-auto text-center">
           <div className="p-6 sm:p-9 rounded-3xl sm:rounded-4xl bg-stone-100/90 dark:bg-slate-800/70 border border-stone-200 dark:border-slate-700 shadow-xl space-y-4">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 border border-teal-700/20 dark:border-teal-500/30 flex items-center justify-center text-teal-800 dark:text-teal-400 mx-auto">
-              <Feather className="w-5 h-5 sm:w-6 sm:h-6 stroke-[1.75]" />
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden border border-black/10 dark:border-white/15 shadow-sm mx-auto">
+              <img src="/isaac-app-icon.png" alt="Plataforma ISAAC" className="w-full h-full object-cover" />
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-serif font-normal text-stone-900 dark:text-stone-50 max-w-xl mx-auto leading-snug">

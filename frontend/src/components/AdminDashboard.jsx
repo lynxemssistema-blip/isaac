@@ -684,8 +684,8 @@ export default function AdminDashboard({ currentUser }) {
   };
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-300">
-      <div className="max-w-[1520px] mx-auto space-y-5 sm:space-y-6">
+    <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 p-3 sm:p-4 lg:p-6 2xl:p-8 font-sans transition-colors duration-300 overflow-x-clip">
+      <div className="w-full max-w-[1920px] mx-auto space-y-4 sm:space-y-6">
         {/* CABEÇALHO DO PAINEL */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 sm:pb-6 border-b border-stone-200/80 dark:border-slate-800">
           <div>
@@ -877,8 +877,8 @@ export default function AdminDashboard({ currentUser }) {
           {/* MENU VERTICAL LATERAL INTELIGENTE (DESKTOP) */}
           <aside
             aria-label="Menu lateral do Painel Administrativo"
-            className={`hidden lg:flex flex-col shrink-0 sticky top-24 transition-all duration-200 rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700/80 shadow-sm ${
-              isSidebarCollapsed ? 'w-[74px] p-2.5' : 'w-[272px] p-3.5'
+            className={`hidden lg:flex flex-col shrink-0 sticky top-20 max-h-[calc(100dvh-6.5rem)] overflow-y-auto transition-all duration-200 rounded-3xl bg-white dark:bg-slate-800/85 border border-stone-200/80 dark:border-slate-700/80 shadow-sm ${
+              isSidebarCollapsed ? 'w-[72px] p-2.5' : 'w-[244px] xl:w-[272px] p-3 xl:p-3.5'
             }`}
           >
             {/* Topo do Menu: Busca rápida + Botão Recolher/Expandir */}
@@ -1786,7 +1786,7 @@ export default function AdminDashboard({ currentUser }) {
         {/* MODAL DE CONFIRMAÇÃO SEGURA PARA EXCLUIR USUÁRIO OU FICHA */}
         {deletingUserTarget && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4">
+            <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4">
               <div className="flex items-start justify-between border-b border-stone-100 dark:border-slate-800 pb-3 gap-3">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
@@ -1861,7 +1861,7 @@ export default function AdminDashboard({ currentUser }) {
         {/* MODAL PARA EDITAR FICHA DE INSCRIÇÃO (/inscricao) */}
         {editingInscription && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4">
+            <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4">
               <div className="flex items-center justify-between border-b border-stone-100 dark:border-slate-800 pb-3">
                 <div>
                   <h3 className="font-serif font-bold text-base text-stone-900 dark:text-stone-50">
@@ -1969,7 +1969,7 @@ export default function AdminDashboard({ currentUser }) {
         {/* MODAL PARA AUTORIZAR OU REVOGAR FUNÇÃO DO WHATSAPP (COMO SE FOSSE ASAAS) */}
         {whatsappAccessModalUser && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4">
+            <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4">
               <div className="flex items-start justify-between border-b border-stone-100 dark:border-slate-800 pb-3 gap-3">
                 <div>
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider mb-1">

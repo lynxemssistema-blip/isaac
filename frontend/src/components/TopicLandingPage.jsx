@@ -65,7 +65,7 @@ export default function TopicLandingPage({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 flex items-center justify-center p-8">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 flex items-center justify-center p-8">
         <div className="text-center space-y-3">
           <div className="w-10 h-10 rounded-2xl bg-teal-700/15 border border-teal-500/30 flex items-center justify-center mx-auto animate-pulse">
             <Compass className="w-5 h-5 text-teal-600 dark:text-teal-400" />
@@ -80,7 +80,7 @@ export default function TopicLandingPage({
 
   if (notFound || !topic) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 flex items-center justify-center p-6">
         <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-800/90 border border-stone-200 dark:border-slate-700 text-center space-y-5 shadow-xl">
           <Compass className="w-10 h-10 text-teal-700 dark:text-teal-400 mx-auto" />
           <h1 className="text-2xl font-serif text-stone-900 dark:text-stone-50">
@@ -103,10 +103,10 @@ export default function TopicLandingPage({
   }
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 transition-colors duration-300 font-sans">
+    <div className="min-h-[100dvh] w-full [overflow-x:clip] bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 transition-colors duration-300 font-sans">
       {/* Topo de Navegação Editorial */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-stone-50/85 dark:bg-slate-900/85 border-b border-stone-200/80 dark:border-slate-800">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="w-full max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <a
             href="/"
             onClick={(e) => handleLinkClick(e, onBackToHome)}
@@ -126,7 +126,7 @@ export default function TopicLandingPage({
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-12">
+      <main className="w-full max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-12">
         {/* Breadcrumb Semântico */}
         <nav aria-label="Breadcrumb" className="text-xs text-stone-500 dark:text-stone-400 font-serif flex flex-wrap items-center gap-1.5">
           <a

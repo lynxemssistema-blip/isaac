@@ -245,6 +245,11 @@ export function WhatsAppAudioPlayer({
   const [duration, setDuration] = useState(Number(msg?.mediaMeta?.seconds || 0));
   const [playbackRate, setPlaybackRate] = useState(1);
   const [autoPlayPending, setAutoPlayPending] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [contactAvatarUrl]);
 
   const isPtt = Boolean(msg?.mediaMeta?.ptt);
   const bars = useMemo(() => {
@@ -337,7 +342,7 @@ export function WhatsAppAudioPlayer({
     : 'bg-stone-300 dark:bg-white/25';
 
   return (
-    <div className="flex items-center gap-2.5 min-w-[230px] sm:min-w-[270px] pt-0.5">
+    <div className="flex items-center gap-2.5 min-w-[200px] sm:min-w-[270px] max-w-full pt-0.5">
       {mediaEntry?.objectUrl && (
         <audio ref={audioRef} src={mediaEntry.objectUrl} preload="metadata" className="hidden" />
       )}
@@ -354,10 +359,11 @@ export function WhatsAppAudioPlayer({
         </button>
       ) : (
         <div className="relative w-10 h-10 shrink-0">
-          {!msg.fromMe && contactAvatarUrl ? (
+          {!msg.fromMe && contactAvatarUrl && !avatarFailed ? (
             <img
               src={contactAvatarUrl}
               alt={contactDisplayName}
+              onError={() => setAvatarFailed(true)}
               className="w-10 h-10 rounded-full object-cover"
             />
           ) : (
@@ -485,7 +491,7 @@ export function WhatsWebMessageBubble({
 
   const bubbleBg = isOut
     ? 'bg-teal-700 text-white shadow-sm'
-    : 'bg-white dark:bg-slate-800 border border-stone-200/90 dark:border-slate-700 text-stone-900 dark:text-stone-100 shadow-xs';
+    : 'bg-white dark:bg-slate-800 border border-stone-200/95 dark:border-slate-700/90 border-l-[3px] border-l-emerald-500 dark:border-l-emerald-400 text-stone-900 dark:text-stone-100 shadow-sm';
 
   const cornerCls = isFirstInGroup
     ? isOut
@@ -547,7 +553,7 @@ export function WhatsWebMessageBubble({
 
   return (
     <div
-      className={`flex ${isOut ? 'justify-end' : 'justify-start'} ${spacingCls} ${bottomReactionGap}`}
+      className={`flex ${isOut ? 'justify-end pl-6 sm:pl-14' : 'justify-start pr-6 sm:pr-14'} ${spacingCls} ${bottomReactionGap}`}
       data-last-in-group={isLastInGroup ? 'true' : 'false'}
     >
       <div
@@ -555,6 +561,28 @@ export function WhatsWebMessageBubble({
           msg.messageType === 'image' || msg.messageType === 'video' ? 'p-1.5' : 'px-3.5 py-2'
         }`}
       >
+        {isFirstInGroup && (
+          <div
+            className={`flex items-center justify-between gap-3 text-[10px] font-semibold mb-1 pb-1 border-b ${
+              isOut
+                ? 'border-white/20 text-current opacity-90'
+                : 'border-stone-200/80 dark:border-slate-700/70 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            <span className="truncate">
+              {isOut ? 'Você • Plataforma ISAAC' : contactDisplayName || msg.pushName || 'Contato'}
+            </span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[9px] uppercase tracking-wider shrink-0 ${
+                isOut
+                  ? 'bg-black/20 text-current'
+                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              {isOut ? 'Enviada' : 'Recebida'}
+            </span>
+          </div>
+        )}
 
         {/* CITAÇÃO / RESPOSTA (QUOTED REPLY) */}
         {msg.quoted && (
@@ -574,7 +602,7 @@ export function WhatsWebMessageBubble({
 
         {/* MENSAGEM DE IMAGEM */}
         {msg.messageType === 'image' && (
-          <div className="relative overflow-hidden rounded-md bg-black/25 min-w-[200px]">
+          <div className="relative overflow-hidden rounded-md bg-black/25 min-w-[180px] sm:min-w-[220px] max-w-full">
             {visualSrc ? (
               <img
                 src={visualSrc}
@@ -642,7 +670,7 @@ export function WhatsWebMessageBubble({
 
         {/* MENSAGEM DE VÍDEO */}
         {msg.messageType === 'video' && (
-          <div className="relative overflow-hidden rounded-md bg-black min-w-[220px]">
+          <div className="relative overflow-hidden rounded-md bg-black min-w-[180px] sm:min-w-[220px] max-w-full">
             {mediaEntry?.objectUrl ? (
               <div className="relative group">
                 <video
@@ -667,7 +695,7 @@ export function WhatsWebMessageBubble({
                   setAutoPlayVideo(true);
                   onRequestMedia?.(msg, { force: true });
                 }}
-                className="relative w-full min-w-[230px] h-48 cursor-pointer flex items-center justify-center bg-slate-900"
+                className="relative w-full min-w-[180px] sm:min-w-[230px] max-w-full h-48 cursor-pointer flex items-center justify-center bg-slate-900"
               >
                 {msg?.mediaMeta?.thumbnailDataUrl && (
                   <img
@@ -705,7 +733,7 @@ export function WhatsWebMessageBubble({
           const pagesTxt = msg?.mediaMeta?.pageCount ? `${msg.mediaMeta.pageCount} pág.` : '';
           return (
             <div
-              className={`p-2.5 rounded-xl flex items-center gap-3 min-w-[230px] ${
+              className={`p-2.5 rounded-xl flex items-center gap-3 min-w-[180px] sm:min-w-[230px] max-w-full ${
                 darkTheme ? 'bg-black/20' : 'bg-black/5'
               }`}
             >
@@ -776,7 +804,7 @@ export function WhatsWebMessageBubble({
         {/* CARTÃO DE CONTATO (vCARD) */}
         {msg.messageType === 'contact' && msg.contactCard && (
           <div
-            className={`p-2.5 rounded-xl flex items-center gap-2.5 min-w-[200px] ${
+            className={`p-2.5 rounded-xl flex items-center gap-2.5 min-w-[180px] sm:min-w-[200px] max-w-full ${
               darkTheme ? 'bg-black/20' : 'bg-black/5'
             }`}
           >
