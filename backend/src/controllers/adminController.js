@@ -312,8 +312,15 @@ export async function getAdminUsers(req, res) {
         { iso: lastAppMsgAt }
       );
 
-      let resolvedAvatar = u.avatar_url || null;
-      if (!resolvedAvatar && contact?.profile_pic_url) {
+      let resolvedAvatar =
+        u.avatar_url && !String(u.avatar_url).includes('pps.whatsapp.net')
+          ? u.avatar_url
+          : null;
+      if (
+        !resolvedAvatar &&
+        contact?.profile_pic_url &&
+        !String(contact.profile_pic_url).includes('pps.whatsapp.net')
+      ) {
         resolvedAvatar = contact.profile_pic_url;
         void persistAvatarUrlToDatabase({
           userId: u.id,
@@ -322,9 +329,10 @@ export async function getAdminUsers(req, res) {
         });
       }
 
+      const fallbackTempAvatar = u.avatar_url || contact?.profile_pic_url || null;
       const row = {
         ...u,
-        avatar_url: resolvedAvatar,
+        avatar_url: resolvedAvatar || fallbackTempAvatar,
         account_type: 'app',
         is_inscription: false,
         last_isaac_interaction_at: lastInteractionAt,
@@ -332,7 +340,7 @@ export async function getAdminUsers(req, res) {
         last_app_access_at: lastAppAccessAt,
       };
 
-      if (!row.avatar_url && (u.phone || u.whatsapp_jid || contact?.jid) && pendingAvatarQueue.length < 12) {
+      if (!resolvedAvatar && (u.phone || u.whatsapp_jid || contact?.jid) && pendingAvatarQueue.length < 12) {
         pendingAvatarQueue.push({
           row,
           userId: u.id,
