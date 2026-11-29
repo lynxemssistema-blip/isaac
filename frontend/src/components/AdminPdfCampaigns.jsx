@@ -986,9 +986,9 @@ export default function AdminPdfCampaigns({ currentUser }) {
             Nenhum envio registrado para o filtro selecionado ainda.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[60dvh]">
             <table className="w-full text-left border-collapse text-xs">
-              <thead>
+              <thead className="sticky top-0 z-10 bg-white dark:bg-slate-800">
                 <tr className="border-b border-stone-200 dark:border-slate-700 text-stone-500 dark:text-stone-400">
                   <th className="py-2.5 pr-3 font-semibold">Contato / Perfil</th>
                   <th className="py-2.5 px-3 font-semibold">Material PDF</th>

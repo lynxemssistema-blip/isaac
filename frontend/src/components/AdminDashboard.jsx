@@ -1113,9 +1113,9 @@ export default function AdminDashboard({ currentUser }) {
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-3xl border border-stone-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm">
+            <div className="overflow-auto max-h-[65dvh] lg:max-h-[calc(100dvh-21rem)] min-h-[280px] rounded-3xl border border-stone-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm">
               <table className="w-full text-left text-xs text-stone-700 dark:text-stone-300">
-                <thead className="bg-stone-100/70 dark:bg-slate-850 uppercase font-semibold text-[11px] text-stone-500 border-b border-stone-200/80 dark:border-slate-700">
+                <thead className="sticky top-0 z-10 bg-stone-100 dark:bg-slate-900 uppercase font-semibold text-[11px] text-stone-500 dark:text-stone-400 border-b border-stone-200/80 dark:border-slate-700 shadow-2xs">
                   <tr>
                     <th className="p-4">Cliente / Contato</th>
                     <th className="p-4">Papel / Origem</th>
