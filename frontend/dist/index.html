@@ -37,17 +37,17 @@
     <link
       rel="preload"
       as="style"
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,400..600;1,9..40,400..600&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,400..600;1,9..40,400..600&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
       media="print"
       onload="this.media='all'"
     />
     <noscript>
       <link
-        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,400..600;1,9..40,400..600&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
         rel="stylesheet"
       />
     </noscript>
@@ -55,22 +55,33 @@
       (function() {
         try {
           var root = document.documentElement;
-          var valid = ['indigo', 'emerald', 'gold', 'terracotta'];
+          var valid = ['indigo', 'emerald', 'gold', 'terracotta', 'isaac'];
+          var lightThemes = ['isaac'];
           var saved = localStorage.getItem('isaac_app_theme') || localStorage.getItem('izaque_app_theme') || 'gold';
           var active = valid.indexOf(saved) !== -1 ? saved : 'gold';
+          var isLight = lightThemes.indexOf(active) !== -1;
           valid.forEach(function(id) {
             root.classList.remove('theme-' + id);
           });
-          root.classList.add('dark', 'theme-' + active);
+          if (isLight) {
+            root.classList.remove('dark');
+          } else {
+            root.classList.add('dark');
+          }
+          root.classList.add('theme-' + active);
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) {
+            metaTheme.setAttribute('content', isLight ? '#F7F9F7' : '#090a0f');
+          }
         } catch (e) {}
       })();
     </script>
-    <script type="module" crossorigin src="/assets/index-BRN3rc1k.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/icons-CNbL53gG.js">
-    <link rel="modulepreload" crossorigin href="/assets/animations-BUed64HU.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-mX-fXOvo.js">
+    <script type="module" crossorigin src="/assets/index-Bv4vWPIj.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/icons-C1KnblDU.js">
+    <link rel="modulepreload" crossorigin href="/assets/animations-CCN8oPz1.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-BCelRyu7.js">
     <link rel="modulepreload" crossorigin href="/assets/supabase-C5o0XR4z.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-CQU370A0.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-C5nFVfZ0.css">
   </head>
   <body class="bg-sanctuary-cream text-sanctuary-ink antialiased selection:bg-sanctuary-sageLight selection:text-sanctuary-sageDeep transition-colors duration-300">
     <div id="root"><!-- SEO_ROOT_SHELL --></div>

@@ -26,6 +26,13 @@ import {
   runAiEngineLiveTest,
   normalizeAiConfig,
 } from '../services/aiProviderService.js';
+import {
+  attachConfigsToAgents,
+  saveAgentConfigForId,
+  deleteAgentConfigForId,
+  getAgentTaxonomies,
+  saveAgentTaxonomies,
+} from '../services/agentConfigService.js';
 
 /**
  * Controller Administrativo (Exclusivo para Super Admin / Master)
@@ -173,18 +180,20 @@ export async function getAdminAgents(req, res) {
       .order('created_at', { ascending: true });
 
     if (error) throw error;
-    res.status(200).json(data);
+    const hydrated = await attachConfigsToAgents(data || []);
+    res.status(200).json(hydrated);
   } catch (error) {
     console.error('❌ Erro ao listar agentes:', error);
     res.status(500).json({ error: 'Erro ao listar agentes.' });
   }
 }
 
-// 6. Atualizar System Prompt ou Temperatura do Agente
+// 6. Atualizar System Prompt, Temperatura ou Configurações Estruturadas do Agente
 export async function updateAdminAgent(req, res) {
   try {
     const { id } = req.params;
-    const { system_prompt, temperature, name, type, is_active, starter_questions } = req.body || {};
+    const { system_prompt, temperature, name, type, is_active, starter_questions, agent_config } =
+      req.body || {};
 
     const updatePayload = {
       updated_at: new Date().toISOString(),
@@ -205,8 +214,12 @@ export async function updateAdminAgent(req, res) {
       .single();
 
     if (error) throw error;
+    if (agent_config !== undefined) {
+      await saveAgentConfigForId(id, agent_config, data);
+    }
     invalidateCache('agents:active_full');
-    res.status(200).json(data);
+    const [hydrated] = await attachConfigsToAgents([data]);
+    res.status(200).json(hydrated || data);
   } catch (error) {
     console.error('❌ Erro ao atualizar agente:', error);
     res.status(500).json({ error: 'Erro ao atualizar agente.' });
@@ -216,7 +229,16 @@ export async function updateAdminAgent(req, res) {
 // 7. Criar novo Agente Especialista
 export async function createAdminAgent(req, res) {
   try {
-    const { name, slug, type = 'mindset', system_prompt, temperature = 0.7, starter_questions = [] } = req.body;
+    const {
+      name,
+      slug,
+      type = 'mindset',
+      system_prompt,
+      temperature = 0.7,
+      starter_questions = [],
+      is_active = true,
+      agent_config,
+    } = req.body || {};
 
     if (!name || !system_prompt) {
       return res.status(400).json({ error: 'Nome e System Prompt são obrigatórios.' });
@@ -234,15 +256,16 @@ export async function createAdminAgent(req, res) {
         system_prompt: system_prompt.trim(),
         temperature: Number(temperature) || 0.7,
         starter_questions,
-        is_active: true,
+        is_active: is_active !== undefined ? Boolean(is_active) : true,
       })
       .select()
       .single();
 
     if (error) throw error;
+    const savedConfig = await saveAgentConfigForId(data.id, agent_config || {}, data);
     invalidateCache('agents:active_full');
     console.log(`🤖 [ISAAC Multi-Agent] Novo especialista criado: "${data.name}" (${data.slug})`);
-    res.status(201).json(data);
+    res.status(201).json({ ...data, agent_config: savedConfig });
   } catch (error) {
     console.error('❌ Erro ao criar agente:', error);
     res.status(500).json({ error: 'Erro ao cadastrar agente.', details: error.message });
@@ -271,6 +294,7 @@ export async function deleteAdminAgent(req, res) {
       .eq('id', id);
 
     if (error) throw error;
+    await deleteAgentConfigForId(id);
     invalidateCache('agents:active_full');
     res.status(200).json({ message: 'Agente removido com sucesso.' });
   } catch (error) {
@@ -2476,7 +2500,7 @@ export async function getProjectNotificationsLog(req, res) {
   }
 }
 
-const VALID_SYSTEM_THEMES = ['indigo', 'emerald', 'gold', 'terracotta'];
+const VALID_SYSTEM_THEMES = ['indigo', 'emerald', 'gold', 'terracotta', 'isaac'];
 
 function normalizeSystemTheme(themeId) {
   const clean = String(themeId || '').trim();
@@ -3027,6 +3051,35 @@ export async function updateAdminAgentStyles(req, res) {
   } catch (error) {
     console.error('❌ Erro ao salvar estilos dos agentes:', error.message);
     res.status(500).json({ error: 'Falha ao salvar estilos de resposta.' });
+  }
+}
+
+/**
+ * 67. Obter taxonomias de categorias ordenáveis dos Agentes (Textos, Perguntas-chave e Restrições)
+ * GET /api/admin/agent-taxonomies
+ */
+export async function getAdminAgentTaxonomies(req, res) {
+  try {
+    const taxonomies = await getAgentTaxonomies();
+    res.status(200).json({ taxonomies });
+  } catch (error) {
+    console.error('❌ Erro ao buscar categorias dos agentes:', error.message);
+    res.status(500).json({ error: 'Falha ao carregar categorias dos agentes.' });
+  }
+}
+
+/**
+ * 68. Salvar/reordenar taxonomias de categorias dos Agentes
+ * PUT /api/admin/agent-taxonomies
+ */
+export async function updateAdminAgentTaxonomies(req, res) {
+  try {
+    const payload = req.body?.taxonomies || req.body || {};
+    const taxonomies = await saveAgentTaxonomies(payload);
+    res.status(200).json({ success: true, taxonomies });
+  } catch (error) {
+    console.error('❌ Erro ao salvar categorias dos agentes:', error.message);
+    res.status(500).json({ error: 'Falha ao salvar categorias dos agentes.' });
   }
 }
 

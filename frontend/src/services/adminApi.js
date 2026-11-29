@@ -144,12 +144,17 @@ export async function updateAgent(id, data) {
       body: JSON.stringify(data),
     });
     if (res.ok) return await res.json();
-  } catch {}
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || `Falha ao atualizar agente (HTTP ${res.status}).`);
+  } catch (err) {
+    if (err && err.name !== 'TypeError') throw err;
+  }
 
-  // Fallback direto ao Supabase
+  // Fallback offline direto ao Supabase (sem coluna virtual agent_config)
+  const { agent_config, ...dbColumns } = data || {};
   const { error } = await supabase
     .from('izaque_agents')
-    .update(data)
+    .update(dbColumns)
     .eq('id', id);
 
   if (error) throw error;
@@ -164,12 +169,17 @@ export async function createAgent(data) {
       body: JSON.stringify(data),
     });
     if (res.ok) return await res.json();
-  } catch {}
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || `Falha ao cadastrar agente (HTTP ${res.status}).`);
+  } catch (err) {
+    if (err && err.name !== 'TypeError') throw err;
+  }
 
-  // Fallback direto ao Supabase
+  // Fallback offline direto ao Supabase (sem coluna virtual agent_config)
+  const { agent_config, ...dbColumns } = data || {};
   const { data: created, error } = await supabase
     .from('izaque_agents')
-    .insert([data])
+    .insert([dbColumns])
     .select()
     .single();
 
@@ -1938,4 +1948,26 @@ export async function saveAdminAgentStyles(styles) {
     throw new Error(data.error || 'Falha ao salvar estilos dos agentes.');
   }
   return Array.isArray(data.styles) ? data.styles : styles;
+}
+
+export async function fetchAdminAgentTaxonomies() {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/agent-taxonomies`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao carregar categorias dos agentes.');
+  }
+  return data.taxonomies || {};
+}
+
+export async function saveAdminAgentTaxonomies(taxonomies) {
+  const res = await authFetch(`${BACKEND_URL}/api/admin/agent-taxonomies`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ taxonomies }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Falha ao salvar categorias dos agentes.');
+  }
+  return data.taxonomies || taxonomies;
 }
