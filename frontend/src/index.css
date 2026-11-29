@@ -146,7 +146,7 @@ body, #root, header, nav, main, aside {
 }
 
 .chat-scroll-container {
-  overflow-anchor: auto;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
 }
 
