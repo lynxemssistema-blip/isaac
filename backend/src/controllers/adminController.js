@@ -81,6 +81,14 @@ export async function getAdminMetrics(req, res) {
   }
 }
 
+function isPermanentHttpAvatarUrl(url = '') {
+  const s = String(url || '').trim();
+  if (!s) return false;
+  if (s.startsWith('blob:')) return false;
+  if (s.includes('pps.whatsapp.net')) return false;
+  return /^https?:\/\//i.test(s) || /^data:image\//i.test(s);
+}
+
 const AVATAR_SYNC_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const avatarSyncCooldownMap = new Map();
 
@@ -312,15 +320,8 @@ export async function getAdminUsers(req, res) {
         { iso: lastAppMsgAt }
       );
 
-      let resolvedAvatar =
-        u.avatar_url && !String(u.avatar_url).includes('pps.whatsapp.net')
-          ? u.avatar_url
-          : null;
-      if (
-        !resolvedAvatar &&
-        contact?.profile_pic_url &&
-        !String(contact.profile_pic_url).includes('pps.whatsapp.net')
-      ) {
+      let resolvedAvatar = isPermanentHttpAvatarUrl(u.avatar_url) ? u.avatar_url : null;
+      if (!resolvedAvatar && isPermanentHttpAvatarUrl(contact?.profile_pic_url)) {
         resolvedAvatar = contact.profile_pic_url;
         void persistAvatarUrlToDatabase({
           userId: u.id,
@@ -329,7 +330,12 @@ export async function getAdminUsers(req, res) {
         });
       }
 
-      const fallbackTempAvatar = u.avatar_url || contact?.profile_pic_url || null;
+      const rawTempUserPic = u.avatar_url && !String(u.avatar_url).startsWith('blob:') ? u.avatar_url : null;
+      const rawTempContactPic =
+        contact?.profile_pic_url && !String(contact.profile_pic_url).startsWith('blob:')
+          ? contact.profile_pic_url
+          : null;
+      const fallbackTempAvatar = rawTempUserPic || rawTempContactPic || null;
       const row = {
         ...u,
         avatar_url: resolvedAvatar || fallbackTempAvatar,
@@ -447,7 +453,7 @@ export async function syncAdminUsersAvatars(req, res) {
         (comp ? contactByCompPhone.get(comp) : null) ||
         null;
 
-      const needsFetch = !u.avatar_url || String(u.avatar_url).includes('pps.whatsapp.net');
+      const needsFetch = !isPermanentHttpAvatarUrl(u.avatar_url);
       if (needsFetch && (u.phone || u.whatsapp_jid || contact?.jid)) {
         targets.push({
           userId: u.id,
