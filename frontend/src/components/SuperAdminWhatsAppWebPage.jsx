@@ -23,8 +23,7 @@ import {
   CheckCheck,
   X,
   Loader2,
-  Sun,
-  Moon,
+  Palette,
   Sparkles,
   BookOpen,
   Layers,
@@ -68,6 +67,7 @@ import {
   uploadBroadcastAudio,
 } from '../services/adminApi';
 import WhatsappCustomTemplateModal from './WhatsappCustomTemplateModal';
+import { THEMES, ALL_THEMES, getCurrentTheme, saveAppTheme } from '../services/themeService';
 
 const OFFICIAL_INVITE_IMAGE_OPTIONS = [
   {
@@ -164,9 +164,11 @@ function renderPersonalisedTemplate(
     .trim();
 }
 
-function formatWaInline(line, isDark) {
+function formatWaInline(line, isDark, isOut = false) {
   const urlRegex = /(https?:\/\/[^\s]+)/g;
-  const linkCls = isDark ? 'text-[#53bdeb] underline break-all' : 'text-[#027eb5] underline break-all';
+  const linkCls = isOut
+    ? 'underline font-semibold break-all opacity-95'
+    : 'text-teal-700 dark:text-teal-300 underline break-all';
   return String(line || '')
     .split(urlRegex)
     .map((seg, idx) => {
@@ -218,14 +220,40 @@ export default function SuperAdminWhatsAppWebPage({
     (profile?.role === 'master' ||
       String(user?.email || '').trim().toLowerCase() === 'edsonmanoel2012@gmail.com');
 
-  const [darkTheme, setDarkTheme] = useState(true);
+  const [activeThemeId, setActiveThemeId] = useState(() => getCurrentTheme());
+  const [showThemePicker, setShowThemePicker] = useState(false);
+
+  useEffect(() => {
+    const syncTheme = () => setActiveThemeId(getCurrentTheme());
+    const onThemeEvent = (e) => {
+      const next = e?.detail?.themeId;
+      setActiveThemeId(next || getCurrentTheme());
+    };
+    window.addEventListener('app-theme-changed', onThemeEvent);
+    window.addEventListener('storage', syncTheme);
+    return () => {
+      window.removeEventListener('app-theme-changed', onThemeEvent);
+      window.removeEventListener('storage', syncTheme);
+    };
+  }, []);
+
+  const activeThemeObj = useMemo(
+    () => ALL_THEMES.find((t) => t.id === activeThemeId) || ALL_THEMES[0],
+    [activeThemeId]
+  );
+  const darkTheme = activeThemeObj?.mode !== 'light';
+
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
   const [syncingContacts, setSyncingContacts] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
   // Dados principais
-  const [evoConnection, setEvoConnection] = useState({ connected: true, instanceName: 'isaac' });
+  const [evoConnection, setEvoConnection] = useState({
+    connected: true,
+    instanceName: 'Plataforma Isaac',
+    instanceDisplayName: 'Plataforma Isaac',
+  });
   const [chats, setChats] = useState([]);
   const [allContacts, setAllContacts] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -324,7 +352,13 @@ export default function SuperAdminWhatsAppWebPage({
       if (!silent) setLoadingBootstrap(true);
       try {
         const data = await fetchWhatsWebBootstrapApi();
-        setEvoConnection(data.evolutionConnection || { connected: false, instanceName: 'isaac' });
+        setEvoConnection(
+          data.evolutionConnection || {
+            connected: false,
+            instanceName: 'Plataforma Isaac',
+            instanceDisplayName: 'Plataforma Isaac',
+          }
+        );
         setChats(data.chats || []);
         setAllContacts(data.allContacts || []);
         setGroups(data.groups || []);
@@ -921,10 +955,10 @@ export default function SuperAdminWhatsAppWebPage({
   // Guardas de Autenticação & Permissão Exclusiva SuperAdmin
   if (loadingProfile) {
     return (
-      <div className="min-h-screen bg-[#0b141a] text-white flex items-center justify-center p-6">
+      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
         <div className="text-center space-y-3">
-          <Loader2 className="w-8 h-8 text-emerald-500 animate-spin mx-auto" />
-          <p className="text-xs text-slate-400">Verificando credenciais SuperAdmin do WhatsWeb ISAAC...</p>
+          <Loader2 className="w-8 h-8 text-teal-600 dark:text-teal-400 animate-spin mx-auto" />
+          <p className="text-xs text-stone-500 dark:text-slate-400">Verificando credenciais SuperAdmin do WhatsWeb ISAAC...</p>
         </div>
       </div>
     );
@@ -932,27 +966,27 @@ export default function SuperAdminWhatsAppWebPage({
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#0b141a] text-white flex items-center justify-center p-6">
-        <div className="max-w-md w-full p-8 rounded-3xl bg-[#202c33] border border-slate-700 shadow-2xl text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
+      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 shadow-2xl text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-teal-700/10 border border-teal-700/20 text-teal-700 dark:text-teal-400 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
           </div>
           <h1 className="text-xl font-serif font-bold">WhatsWeb ISAAC — Acesso SuperAdmin</h1>
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
             Este painel unificado de atendimento WhatsApp, Grupos e Orquestrador ISAAC é exclusivo para a conta <strong>Superadmin Master</strong>.
           </p>
           <div className="pt-2 space-y-2.5">
             <button
               type="button"
               onClick={onOpenLogin}
-              className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              className="w-full py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer transition"
             >
               Entrar como Superadmin
             </button>
             <button
               type="button"
               onClick={onBackToApp}
-              className="w-full py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer"
+              className="w-full py-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-xs text-stone-700 dark:text-slate-200 cursor-pointer transition"
             >
               Voltar à Plataforma ISAAC
             </button>
@@ -964,19 +998,19 @@ export default function SuperAdminWhatsAppWebPage({
 
   if (!isSuperAdmin) {
     return (
-      <div className="min-h-screen bg-[#0b141a] text-white flex items-center justify-center p-6">
-        <div className="max-w-md w-full p-8 rounded-3xl bg-[#202c33] border border-rose-800/70 shadow-2xl text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
+      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800/70 shadow-2xl text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-7 h-7" />
           </div>
           <h1 className="text-xl font-serif font-bold">Acesso Estritamente Restrito (403)</h1>
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
             Somente o usuário <strong>Superadmin Master</strong> tem permissão para acessar o WhatsWeb ISAAC. Sua conta atual ({user.email}) não está autorizada.
           </p>
           <button
             type="button"
             onClick={onBackToApp}
-            className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer"
+            className="w-full py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-stone-800 dark:text-white text-xs font-semibold cursor-pointer transition"
           >
             Voltar à Plataforma ISAAC
           </button>
@@ -1044,10 +1078,11 @@ export default function SuperAdminWhatsAppWebPage({
 
   const hasOpenConversation = Boolean(selectedChatJid || selectedGroupId);
 
-  const shellBg = darkTheme ? 'bg-[#0b141a] text-[#e9edef]' : 'bg-[#eae6df] text-[#111b21]';
-  const sidebarBg = darkTheme ? 'bg-[#111b21] border-[#222d34]' : 'bg-white border-stone-200';
-  const headerBg = darkTheme ? 'bg-[#202c33] border-[#2a3942]' : 'bg-[#f0f2f5] border-stone-200';
-  const inputBg = darkTheme ? 'bg-[#2a3942] text-[#e9edef] placeholder-[#8696a0]' : 'bg-white text-[#111b21] placeholder-stone-400';
+  const shellBg = 'bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100';
+  const sidebarBg = 'bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700';
+  const headerBg = 'bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700';
+  const inputBg =
+    'bg-stone-50 dark:bg-slate-900 text-stone-900 dark:text-stone-100 placeholder-stone-400 dark:placeholder-slate-400 border border-stone-200 dark:border-slate-700';
 
   return (
     <div className={`h-[100dvh] w-full overflow-hidden flex flex-col font-sans ${shellBg}`}>
@@ -1094,30 +1129,30 @@ export default function SuperAdminWhatsAppWebPage({
               <img
                 src="/invite-isaac-black.jpg"
                 alt="ISAAC"
-                className="w-9 h-9 rounded-full object-cover border border-emerald-500/40 shrink-0"
+                className="w-9 h-9 rounded-full object-cover border border-teal-500/40 shrink-0"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-sm font-bold truncate">WhatsWeb ISAAC</span>
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      evoConnection?.connected ? 'bg-emerald-400' : 'bg-rose-500'
+                      evoConnection?.connected ? 'bg-emerald-500' : 'bg-rose-500'
                     }`}
                     title={evoConnection?.connected ? 'Evolution API Online' : 'Evolution API Desconectada'}
                   />
                 </div>
-                <span className="block text-[10px] font-semibold text-amber-400">
-                  SUPERADMIN • {evoConnection?.instanceName || 'isaac'}
+                <span className="block text-[10px] font-semibold text-teal-700 dark:text-teal-400 truncate">
+                  SUPERADMIN • {evoConnection?.instanceDisplayName || evoConnection?.instanceName || 'Plataforma Isaac'}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1 shrink-0 relative">
               <button
                 type="button"
                 onClick={() => setCustomTplModal({ mode: 'create', template: null })}
                 title="Criar Nova Mensagem Pronta"
-                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Nova MSG</span>
@@ -1133,18 +1168,57 @@ export default function SuperAdminWhatsAppWebPage({
               </button>
               <button
                 type="button"
-                onClick={() => setDarkTheme((p) => !p)}
-                title="Alternar tema Claro/Escuro"
+                onClick={() => setShowThemePicker((p) => !p)}
+                title={`Estilo Visual: ${activeThemeObj?.name || 'Padrão'}`}
                 className="p-2 rounded-xl hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
               >
-                {darkTheme ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                <Palette className="w-4 h-4 text-teal-700 dark:text-teal-400" />
               </button>
+
+              {showThemePicker && (
+                <div className="absolute right-0 top-11 z-50 w-64 p-2 rounded-2xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 shadow-2xl space-y-1">
+                  <div className="px-2.5 py-1 flex items-center justify-between text-[11px] font-bold text-stone-700 dark:text-stone-200 border-b border-stone-200 dark:border-slate-700 pb-1.5">
+                    <span>Estilo Visual da Plataforma</span>
+                    <button type="button" onClick={() => setShowThemePicker(false)} className="cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {THEMES.map((t) => {
+                    const isCurrent = activeThemeId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          saveAppTheme(t.id);
+                          setActiveThemeId(t.id);
+                          setShowThemePicker(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-xl text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
+                          isCurrent
+                            ? 'bg-teal-700 text-white font-bold'
+                            : 'hover:bg-stone-100 dark:hover:bg-slate-700 text-stone-700 dark:text-stone-200'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
+                            style={{ backgroundColor: t.accent }}
+                          />
+                          <span className="truncate">{t.name}</span>
+                        </span>
+                        {isCurrent && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
           {/* ALERTA EVOLUTION DESCONECTADA */}
           {evoConnection && !evoConnection.connected && (
-            <div className="px-3.5 py-2 bg-rose-600/20 border-b border-rose-500/40 text-[11px] text-rose-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-3.5 py-2 bg-rose-50 dark:bg-rose-950/60 border-b border-rose-300 dark:border-rose-700/60 text-[11px] text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2 shrink-0">
               <span className="flex items-center gap-1.5">
                 <WifiOff className="w-3.5 h-3.5 shrink-0" />
                 <span>WhatsApp desconectado na Evolution</span>
@@ -1162,7 +1236,7 @@ export default function SuperAdminWhatsAppWebPage({
           )}
 
           {/* BUSCA + FILTROS + ABAS */}
-          <div className="p-2.5 space-y-2 border-b border-black/10 dark:border-white/10 shrink-0">
+          <div className="p-2.5 space-y-2 border-b border-stone-200 dark:border-slate-700 shrink-0">
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
               <input
@@ -1187,10 +1261,8 @@ export default function SuperAdminWhatsAppWebPage({
                   onClick={() => setSidebarTab(t.id)}
                   className={`py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
                     sidebarTab === t.id
-                      ? 'bg-emerald-600 text-white'
-                      : darkTheme
-                        ? 'bg-[#202c33] text-slate-300 hover:bg-[#2a3942]'
-                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                      ? 'bg-teal-700 text-white'
+                      : 'bg-stone-100 dark:bg-slate-900/70 text-stone-700 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
                   }`}
                 >
                   {t.label}
@@ -1214,10 +1286,8 @@ export default function SuperAdminWhatsAppWebPage({
                     onClick={() => setAttendanceFilter(f.id)}
                     className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer ${
                       attendanceFilter === f.id
-                        ? 'bg-teal-600 text-white'
-                        : darkTheme
-                          ? 'bg-[#202c33] text-slate-300'
-                          : 'bg-stone-100 text-stone-600'
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-stone-100 dark:bg-slate-900/70 text-stone-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
                     }`}
                   >
                     {f.label}
@@ -1243,10 +1313,10 @@ export default function SuperAdminWhatsAppWebPage({
           </div>
 
           {/* LISTA SCROLLÁVEL */}
-          <div className="flex-1 overflow-y-auto divide-y divide-black/5 dark:divide-white/5">
+          <div className="flex-1 overflow-y-auto divide-y divide-stone-200/70 dark:divide-slate-700/60">
             {loadingBootstrap ? (
               <div className="py-12 text-center opacity-60 text-xs">
-                <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-500" />
+                <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-teal-600 dark:text-teal-400" />
                 Carregando conversas e grupos...
               </div>
             ) : sidebarTab === 'groups' ? (
@@ -1259,7 +1329,7 @@ export default function SuperAdminWhatsAppWebPage({
                     setGroupFormColor('#0f766e');
                     setGroupModal({ mode: 'create', group: null });
                   }}
-                  className="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Criar Novo Grupo de Usuários</span>
@@ -1280,12 +1350,8 @@ export default function SuperAdminWhatsAppWebPage({
                         }}
                         className={`w-full text-left p-3 rounded-2xl border transition flex items-center justify-between gap-2.5 cursor-pointer ${
                           isSel
-                            ? darkTheme
-                              ? 'bg-[#2a3942] border-emerald-500'
-                              : 'bg-emerald-50 border-emerald-500'
-                            : darkTheme
-                              ? 'bg-[#182229] border-[#222d34] hover:bg-[#202c33]'
-                              : 'bg-stone-50 border-stone-200 hover:bg-stone-100'
+                            ? 'bg-stone-100 dark:bg-slate-700 border-teal-600 dark:border-teal-500'
+                            : 'bg-stone-50 dark:bg-slate-900/60 border-stone-200 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-700/60'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -1328,25 +1394,21 @@ export default function SuperAdminWhatsAppWebPage({
                     }}
                     className={`w-full text-left px-3.5 py-3 flex items-start gap-3 transition cursor-pointer ${
                       isSel
-                        ? darkTheme
-                          ? 'bg-[#2a3942]'
-                          : 'bg-[#f0f2f5]'
-                        : darkTheme
-                          ? 'hover:bg-[#202c33]'
-                          : 'hover:bg-stone-50'
+                        ? 'bg-stone-100 dark:bg-slate-700/80'
+                        : 'hover:bg-stone-50 dark:hover:bg-slate-700/40'
                     }`}
                   >
                     {c.profilePicUrl ? (
                       <img
                         src={c.profilePicUrl}
                         alt={c.displayName}
-                        className="w-11 h-11 rounded-full object-cover shrink-0 bg-slate-800"
+                        className="w-11 h-11 rounded-full object-cover shrink-0 bg-stone-200 dark:bg-slate-700"
                         onError={(e) => {
                           e.currentTarget.style.display = 'none';
                         }}
                       />
                     ) : (
-                      <div className="w-11 h-11 rounded-full bg-teal-700/30 text-teal-300 font-bold text-sm flex items-center justify-center shrink-0">
+                      <div className="w-11 h-11 rounded-full bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200 font-bold text-sm flex items-center justify-center shrink-0">
                         {(c.displayName || 'W').slice(0, 1).toUpperCase()}
                       </div>
                     )}
@@ -1384,7 +1446,7 @@ export default function SuperAdminWhatsAppWebPage({
                           {modeInfo.shortLabel}
                         </span>
                         {c.isRegisteredUser && (
-                          <span className="px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold bg-teal-500/15 text-teal-400">
+                          <span className="px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
                             App
                           </span>
                         )}
@@ -1428,13 +1490,11 @@ export default function SuperAdminWhatsAppWebPage({
           }}
           className={`${
             hasOpenConversation ? 'flex' : 'hidden md:flex'
-          } flex-1 flex-col min-w-0 min-h-0 relative ${
-            darkTheme ? 'bg-[#0b141a]' : 'bg-[#efeae2]'
-          }`}
+          } flex-1 flex-col min-w-0 min-h-0 relative bg-stone-50 dark:bg-slate-900`}
           style={{
             backgroundImage: darkTheme
               ? 'radial-gradient(rgba(255,255,255,0.035) 1px, transparent 0)'
-              : 'radial-gradient(rgba(17,27,33,0.06) 1px, transparent 0)',
+              : 'radial-gradient(rgba(15,31,23,0.05) 1px, transparent 0)',
             backgroundSize: '20px 20px',
           }}
         >
@@ -1448,7 +1508,7 @@ export default function SuperAdminWhatsAppWebPage({
           {/* ESTADO VAZIO INICIAL */}
           {!selectedChatJid && !selectedGroupId && (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
-              <div className="w-20 h-20 rounded-3xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shadow-lg">
+              <div className="w-20 h-20 rounded-3xl bg-teal-700/10 border border-teal-700/20 flex items-center justify-center text-teal-700 dark:text-teal-400 shadow-lg">
                 <MessageCircle className="w-10 h-10" />
               </div>
               <div className="max-w-md space-y-1.5">
@@ -1475,7 +1535,7 @@ export default function SuperAdminWhatsAppWebPage({
                       <ArrowLeft className="w-4 h-4" />
                     </button>
 
-                    <div className="w-10 h-10 rounded-full bg-teal-700/30 text-teal-300 font-bold text-sm flex items-center justify-center shrink-0 overflow-hidden">
+                    <div className="w-10 h-10 rounded-full bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200 font-bold text-sm flex items-center justify-center shrink-0 overflow-hidden">
                       {activeContact.profilePicUrl ? (
                         <img
                           src={activeContact.profilePicUrl}
@@ -1548,25 +1608,15 @@ export default function SuperAdminWhatsAppWebPage({
                     <button
                       type="button"
                       onClick={() => setShowGroupAssignPopover((p) => !p)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer ${
-                        darkTheme
-                          ? 'bg-[#111b21] border-slate-700 text-slate-200 hover:border-emerald-500'
-                          : 'bg-white border-stone-300 text-stone-800'
-                      }`}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer bg-stone-50 dark:bg-slate-900 border-stone-200 dark:border-slate-700 text-stone-800 dark:text-slate-200 hover:border-teal-600 dark:hover:border-teal-500 transition"
                     >
-                      <Tag className="w-3.5 h-3.5 text-emerald-400" />
+                      <Tag className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                       <span>Grupos ({(activeContact.groupIds || []).length})</span>
                       <ChevronDown className="w-3 h-3" />
                     </button>
 
                     {showGroupAssignPopover && (
-                      <div
-                        className={`absolute right-0 top-11 z-40 w-64 p-3 rounded-2xl border shadow-2xl space-y-2 ${
-                          darkTheme
-                            ? 'bg-[#202c33] border-slate-700 text-white'
-                            : 'bg-white border-stone-200 text-stone-900'
-                        }`}
-                      >
+                      <div className="absolute right-0 top-11 z-40 w-64 p-3 rounded-2xl border shadow-2xl space-y-2 bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700 text-stone-900 dark:text-stone-100">
                         <div className="flex items-center justify-between text-xs font-bold">
                           <span>Sincronizar c/ Grupos &amp; Disparos</span>
                           <button
@@ -1614,13 +1664,7 @@ export default function SuperAdminWhatsAppWebPage({
                 </div>
 
                 {/* BARRA DE CONTROLE DE INTERFACE: AGENTE ISAAC vs HUMANO vs AMBOS */}
-                <div
-                  className={`p-2 rounded-2xl border flex flex-wrap items-center justify-between gap-2 ${
-                    darkTheme
-                      ? 'bg-[#111b21]/90 border-slate-700/80'
-                      : 'bg-white border-stone-200'
-                  }`}
-                >
+                <div className="p-2 rounded-2xl border flex flex-wrap items-center justify-between gap-2 bg-stone-50 dark:bg-slate-900/80 border-stone-200 dark:border-slate-700">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider opacity-70 px-1">
                       Atendimento deste Contato:
@@ -1638,7 +1682,7 @@ export default function SuperAdminWhatsAppWebPage({
                       className={`px-3 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border cursor-pointer transition ${
                         activeContact.aiEnabled
                           ? 'bg-sky-600 text-white border-sky-500 shadow-xs'
-                          : 'bg-slate-800/60 text-slate-400 border-slate-700'
+                          : 'bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-400 border-stone-200 dark:border-slate-700'
                       }`}
                       title="Ativar ou Desativar respostas automáticas do Agente Orquestrador ISAAC"
                     >
@@ -1658,7 +1702,7 @@ export default function SuperAdminWhatsAppWebPage({
                       className={`px-3 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border cursor-pointer transition ${
                         activeContact.humanEnabled
                           ? 'bg-amber-600 text-white border-amber-500 shadow-xs'
-                          : 'bg-slate-800/60 text-slate-400 border-slate-700'
+                          : 'bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-400 border-stone-200 dark:border-slate-700'
                       }`}
                       title="Ativar ou Desativar a interface de envio manual Humano"
                     >
@@ -1682,10 +1726,8 @@ export default function SuperAdminWhatsAppWebPage({
                         onClick={() => handleUpdateAttendance({ mode: preset.mode })}
                         className={`px-2 py-1 rounded-lg text-[10px] font-semibold cursor-pointer ${
                           activeContact.attendanceMode === preset.mode
-                            ? 'bg-emerald-600 text-white'
-                            : darkTheme
-                              ? 'bg-[#202c33] text-slate-300 hover:bg-[#2a3942]'
-                              : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                            ? 'bg-teal-700 text-white'
+                            : 'bg-white dark:bg-slate-800 text-stone-700 dark:text-slate-300 border border-stone-200 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-700'
                         }`}
                       >
                         {preset.label}
@@ -1721,11 +1763,7 @@ export default function SuperAdminWhatsAppWebPage({
                             setMsgLimit(nextLim);
                             loadChatMessages(selectedChatJid, { limit: nextLim });
                           }}
-                          className={`px-3.5 py-1.5 rounded-full text-[11px] font-semibold shadow-xs cursor-pointer transition ${
-                            darkTheme
-                              ? 'bg-[#182229] text-emerald-300 hover:bg-[#202c33]'
-                              : 'bg-white text-emerald-700 hover:bg-stone-50'
-                          }`}
+                          className="px-3.5 py-1.5 rounded-full text-[11px] font-semibold shadow-xs cursor-pointer transition bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-teal-700 dark:text-teal-300 hover:bg-stone-100 dark:hover:bg-slate-700"
                         >
                           Carregar mensagens anteriores
                         </button>
@@ -1750,13 +1788,7 @@ export default function SuperAdminWhatsAppWebPage({
                         <React.Fragment key={m.id}>
                           {showDateDivider && (
                             <div className="flex justify-center my-3 sticky top-1 z-10 pointer-events-none">
-                              <span
-                                className={`px-3 py-1 rounded-lg text-[11px] font-semibold uppercase tracking-wide shadow-xs ${
-                                  darkTheme
-                                    ? 'bg-[#182229]/95 text-[#8696a0]'
-                                    : 'bg-white/95 text-[#54656f]'
-                                }`}
-                              >
+                              <span className="px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wide shadow-xs bg-white/95 dark:bg-slate-800/95 border border-stone-200/80 dark:border-slate-700 text-stone-600 dark:text-slate-300">
                                 {formatWaDateDivider(m.timestampIso)}
                               </span>
                             </div>
@@ -1797,11 +1829,7 @@ export default function SuperAdminWhatsAppWebPage({
                     type="button"
                     onClick={() => scrollToBottom('smooth')}
                     title="Ir para o final da conversa"
-                    className={`sticky bottom-3 ml-auto mr-1 w-10 h-10 rounded-full shadow-xl border flex items-center justify-center cursor-pointer transition ${
-                      darkTheme
-                        ? 'bg-[#202c33] border-slate-700 text-slate-200 hover:bg-[#2a3942]'
-                        : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-                    }`}
+                    className="sticky bottom-3 ml-auto mr-1 w-10 h-10 rounded-full shadow-xl border flex items-center justify-center cursor-pointer transition bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700 text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700"
                   >
                     <ArrowDown className="w-4 h-4" />
                   </button>
@@ -1877,20 +1905,16 @@ export default function SuperAdminWhatsAppWebPage({
                   <div className="space-y-2">
                     {/* POPOVER MENSAGENS PRONTAS */}
                     {showQuickReplies && (
-                      <div
-                        className={`p-3 rounded-2xl border shadow-xl space-y-2 max-h-64 overflow-y-auto ${
-                          darkTheme ? 'bg-[#111b21] border-slate-700' : 'bg-white border-stone-200'
-                        }`}
-                      >
+                      <div className="p-3 rounded-2xl border shadow-xl space-y-2 max-h-64 overflow-y-auto bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold flex items-center gap-1.5 text-emerald-400">
+                          <span className="text-xs font-bold flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
                             <Zap className="w-3.5 h-3.5" /> Mensagens Prontas &amp; Personalizadas
                           </span>
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => setCustomTplModal({ mode: 'create', template: null })}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
                             >
                               <Plus className="w-3 h-3" /> Nova MSG
                             </button>
@@ -1904,9 +1928,7 @@ export default function SuperAdminWhatsAppWebPage({
                           {quickReadyItems.map((it) => (
                             <div
                               key={it.key}
-                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
-                                darkTheme ? 'bg-[#202c33] border-slate-700' : 'bg-stone-50 border-stone-200'
-                              }`}
+                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2 bg-stone-50 dark:bg-slate-900/70 border-stone-200 dark:border-slate-700 hover:border-teal-600 dark:hover:border-teal-500 transition"
                             >
                               <button
                                 type="button"
@@ -1925,7 +1947,7 @@ export default function SuperAdminWhatsAppWebPage({
                                   className="p-1.5 rounded-lg hover:bg-black/15 cursor-pointer"
                                   title="Editar Mensagem"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5 text-amber-400" />
+                                  <Edit3 className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                                 </button>
                               )}
                             </div>
@@ -1936,15 +1958,11 @@ export default function SuperAdminWhatsAppWebPage({
 
                     {/* POPOVER MENU ANEXAR (ESTILO WHATSAPP WEB) */}
                     {showAttachMenu && (
-                      <div
-                        className={`p-2.5 rounded-2xl border shadow-xl flex flex-wrap items-center gap-2 ${
-                          darkTheme ? 'bg-[#111b21] border-slate-700' : 'bg-white border-stone-200'
-                        }`}
-                      >
+                      <div className="p-2.5 rounded-2xl border shadow-xl flex flex-wrap items-center gap-2 bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700">
                         <button
                           type="button"
                           onClick={() => fileInputImageRef.current?.click()}
-                          className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                         >
                           <ImageIcon className="w-4 h-4" />
                           <span>Foto / Imagem</span>
@@ -1952,7 +1970,7 @@ export default function SuperAdminWhatsAppWebPage({
                         <button
                           type="button"
                           onClick={() => fileInputVideoRef.current?.click()}
-                          className="px-3 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-700 dark:text-purple-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Film className="w-4 h-4" />
                           <span>Vídeo</span>
@@ -1960,7 +1978,7 @@ export default function SuperAdminWhatsAppWebPage({
                         <button
                           type="button"
                           onClick={() => fileInputDocRef.current?.click()}
-                          className="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-4 h-4" />
                           <span>Documento / PDF</span>
@@ -1968,7 +1986,7 @@ export default function SuperAdminWhatsAppWebPage({
                         <button
                           type="button"
                           onClick={() => fileInputAudioRef.current?.click()}
-                          className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Music className="w-4 h-4" />
                           <span>Arquivo de Áudio</span>
@@ -1979,7 +1997,7 @@ export default function SuperAdminWhatsAppWebPage({
                             setShowImagePicker(true);
                             setShowAttachMenu(false);
                           }}
-                          className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Sparkles className="w-4 h-4" />
                           <span>Artes Oficiais ISAAC</span>
@@ -1989,11 +2007,7 @@ export default function SuperAdminWhatsAppWebPage({
 
                     {/* POPOVER ESCOLHER IMAGEM OFICIAL ISAAC */}
                     {showImagePicker && (
-                      <div
-                        className={`p-3 rounded-2xl border shadow-xl space-y-2 ${
-                          darkTheme ? 'bg-[#111b21] border-slate-700' : 'bg-white border-stone-200'
-                        }`}
-                      >
+                      <div className="p-3 rounded-2xl border shadow-xl space-y-2 bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700">
                         <div className="flex items-center justify-between text-xs font-bold">
                           <span>Anexar Arte Oficial ISAAC ao Envio</span>
                           <button type="button" onClick={() => setShowImagePicker(false)} className="cursor-pointer">
@@ -2010,7 +2024,7 @@ export default function SuperAdminWhatsAppWebPage({
                                 setComposerImageUrl(opt.url);
                                 setShowImagePicker(false);
                               }}
-                              className="p-1.5 rounded-xl border border-slate-700 hover:border-emerald-500 text-left flex items-center gap-2 cursor-pointer"
+                              className="p-1.5 rounded-xl border border-stone-200 dark:border-slate-700 hover:border-teal-600 dark:hover:border-teal-500 text-left flex items-center gap-2 cursor-pointer transition"
                             >
                               <img src={opt.previewSrc || opt.url} alt={opt.shortTitle} className="w-8 h-8 rounded object-cover" />
                               <span className="text-[10px] font-semibold line-clamp-2">{opt.shortTitle}</span>
@@ -2120,8 +2134,8 @@ export default function SuperAdminWhatsAppWebPage({
                           title="Anexar Foto, Vídeo, PDF ou Áudio"
                           className={`p-2.5 rounded-xl cursor-pointer shrink-0 transition ${
                             showAttachMenu
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-black/15 hover:bg-black/25'
+                              ? 'bg-teal-700 text-white'
+                              : 'bg-stone-100 dark:bg-slate-900/70 border border-stone-200 dark:border-slate-700 hover:bg-stone-200 dark:hover:bg-slate-700'
                           }`}
                         >
                           <Paperclip className="w-4 h-4" />
@@ -2131,7 +2145,7 @@ export default function SuperAdminWhatsAppWebPage({
                           type="button"
                           onClick={() => startAudioRecording('individual')}
                           title="Gravar Nota de Voz"
-                          className="p-2.5 rounded-xl bg-black/15 hover:bg-black/25 cursor-pointer shrink-0"
+                          className="p-2.5 rounded-xl bg-stone-100 dark:bg-slate-900/70 border border-stone-200 dark:border-slate-700 hover:bg-stone-200 dark:hover:bg-slate-700 cursor-pointer shrink-0 transition"
                         >
                           <Mic className="w-4 h-4" />
                         </button>
@@ -2163,7 +2177,7 @@ export default function SuperAdminWhatsAppWebPage({
                             (!composerText.trim() && !composerImageUrl.trim() && !composerAttachment)
                           }
                           onClick={handleSendChatMessage}
-                          className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                          className="px-4 py-2.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition"
                         >
                           {sendingMsg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                           <span className="hidden sm:inline">Enviar</span>
@@ -2234,17 +2248,13 @@ export default function SuperAdminWhatsAppWebPage({
                 ) : (
                   activeGroupHistory.map((b) => (
                     <div key={b.id} className="flex justify-end">
-                      <div
-                        className={`max-w-[85%] sm:max-w-[70%] rounded-2xl rounded-tr-xs p-3.5 shadow-xs space-y-1.5 ${
-                          darkTheme ? 'bg-[#005c4b] text-[#e9edef]' : 'bg-[#d9fdd3] text-[#111b21]'
-                        }`}
-                      >
-                        <div className="text-xs font-bold text-amber-300">{b.title}</div>
+                      <div className="max-w-[85%] sm:max-w-[70%] rounded-2xl rounded-tr-xs p-3.5 shadow-sm space-y-1.5 bg-teal-700 text-white">
+                        <div className="text-xs font-bold opacity-95">{b.title}</div>
                         {b.content && (
                           <div className="text-[13px] whitespace-pre-wrap leading-snug">{b.content}</div>
                         )}
                         {b.audio_url && <audio controls src={b.audio_url} className="max-w-[260px]" />}
-                        <div className="text-[10px] opacity-70 text-right">
+                        <div className="text-[10px] opacity-75 text-right">
                           {formatShortTime(b.created_at)}
                         </div>
                       </div>
@@ -2256,12 +2266,8 @@ export default function SuperAdminWhatsAppWebPage({
               {/* COMPOSER DO GRUPO */}
               <footer className={`p-3.5 border-t space-y-2.5 shrink-0 ${headerBg}`}>
                 {showGrpQuickReplies && (
-                  <div
-                    className={`p-3 rounded-2xl border shadow-xl space-y-2 max-h-56 overflow-y-auto ${
-                      darkTheme ? 'bg-[#111b21] border-slate-700' : 'bg-white border-stone-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-xs font-bold text-emerald-400">
+                  <div className="p-3 rounded-2xl border shadow-xl space-y-2 max-h-56 overflow-y-auto bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700">
+                    <div className="flex items-center justify-between text-xs font-bold text-teal-700 dark:text-teal-400">
                       <span>Escolher Mensagem Pronta / Personalizada</span>
                       <button type="button" onClick={() => setShowGrpQuickReplies(false)} className="cursor-pointer">
                         <X className="w-4 h-4" />
@@ -2273,9 +2279,7 @@ export default function SuperAdminWhatsAppWebPage({
                           key={it.key}
                           type="button"
                           onClick={() => handlePickReadyTemplate(it, 'group')}
-                          className={`p-2 rounded-xl border text-left cursor-pointer ${
-                            darkTheme ? 'bg-[#202c33] border-slate-700 hover:border-emerald-500' : 'bg-stone-50 border-stone-200'
-                          }`}
+                          className="p-2 rounded-xl border text-left cursor-pointer bg-stone-50 dark:bg-slate-900/70 border-stone-200 dark:border-slate-700 hover:border-teal-600 dark:hover:border-teal-500 transition"
                         >
                           <div className="text-[11px] font-bold truncate">{it.title}</div>
                           <div className="text-[10px] opacity-65">{it.badge}</div>
@@ -2363,7 +2367,7 @@ export default function SuperAdminWhatsAppWebPage({
                     type="button"
                     disabled={sendingGrpBroadcast}
                     onClick={handleSendGroupMessage}
-                    className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                    className="px-4 py-2.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition"
                   >
                     {sendingGrpBroadcast ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                     <span>Disparar Grupo</span>
@@ -2380,7 +2384,7 @@ export default function SuperAdminWhatsAppWebPage({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveGroupModal}
-            className="w-full max-w-md rounded-3xl bg-[#202c33] border border-slate-700 p-6 space-y-4 text-white shadow-2xl"
+            className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 p-6 space-y-4 text-stone-900 dark:text-stone-100 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-serif font-bold">
@@ -2397,7 +2401,7 @@ export default function SuperAdminWhatsAppWebPage({
                 required
                 value={groupFormName}
                 onChange={(e) => setGroupFormName(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl bg-[#111b21] border border-slate-700 text-xs outline-none"
+                className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-stone-900 dark:text-stone-100 text-xs outline-none"
               />
             </div>
             <div>
@@ -2406,7 +2410,7 @@ export default function SuperAdminWhatsAppWebPage({
                 rows={2}
                 value={groupFormDesc}
                 onChange={(e) => setGroupFormDesc(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl bg-[#111b21] border border-slate-700 text-xs outline-none"
+                className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-stone-900 dark:text-stone-100 text-xs outline-none"
               />
             </div>
             <div>
@@ -2422,14 +2426,14 @@ export default function SuperAdminWhatsAppWebPage({
               <button
                 type="button"
                 onClick={() => setGroupModal(null)}
-                className="px-4 py-2 rounded-xl bg-slate-700 text-xs cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-stone-700 dark:text-stone-200 text-xs cursor-pointer transition"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={savingGroup}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer transition"
               >
                 {savingGroup ? 'Salvando...' : 'Salvar Grupo'}
               </button>

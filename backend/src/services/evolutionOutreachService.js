@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import pg from 'pg';
 import { supabaseAdmin } from '../config/supabase.js';
+import { getEvolutionConfig } from '../config/evolutionConfig.js';
 import { invalidateCache } from '../utils/memoryCache.js';
 import {
   COMPLETE_BUNDLE_PRODUCT,
@@ -26,9 +27,6 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DEFAULT_EVO_URL = 'https://evo.lynxems.com.br';
-const DEFAULT_EVO_INSTANCE = 'isaac';
-const DEFAULT_EVO_JID = '553175235531@s.whatsapp.net';
 const DEFAULT_APP_URL = 'https://isaac.lynxems.com.br';
 const DEFAULT_ISAAC_IMAGE_URL = 'https://isaac.lynxems.com.br/og-isaac-cover.jpg';
 export const OFFICIAL_INVITE_IMAGES = [
@@ -374,12 +372,10 @@ function cleanContactFirstName(rawName) {
  * Carrega a imagem oficial do ISAAC do disco (base64 rápido e 100% confiável) ou URL externa
  */
 function getEvoConfig() {
+  const cfg = getEvolutionConfig();
   return {
-    baseUrl: (process.env.EVOLUTION_API_URL || DEFAULT_EVO_URL).replace(/\/$/, ''),
-    instanceName: (process.env.EVOLUTION_INSTANCE_NAME || DEFAULT_EVO_INSTANCE).trim(),
-    apiKey: (process.env.EVOLUTION_API_KEY || '').trim(),
-    instanceJid: (process.env.EVOLUTION_INSTANCE_JID || DEFAULT_EVO_JID).trim(),
-    appUrl: (process.env.APP_URL || DEFAULT_APP_URL).replace(/\/$/, ''),
+    ...cfg,
+    appUrl: cfg.appUrl.replace(/\/$/, ''),
   };
 }
 
@@ -3310,7 +3306,9 @@ export async function getOutreachDashboardOverview({ search = '', filter = 'all'
     safety: safetyCfg,
     evolutionConnection: {
       connected: Boolean(evoConnected),
-      instanceName: evoCfg.instanceName,
+      instanceName: evoCfg.instanceDisplayName,
+      instanceDisplayName: evoCfg.instanceDisplayName,
+      instancePhone: evoCfg.instancePhone,
       managerUrl: `${evoCfg.baseUrl}/manager`,
     },
     serverAutopilot: {

@@ -3340,7 +3340,7 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             </div>
             <div>
               <h3 className="text-sm font-serif font-bold text-rose-900 dark:text-rose-200">
-                Instância WhatsApp &ldquo;{overview.evolutionConnection.instanceName || 'isaac'}&rdquo; Desconectada na Evolution API
+                Instância WhatsApp &ldquo;{overview.evolutionConnection.instanceDisplayName || overview.evolutionConnection.instanceName || 'Plataforma Isaac'}&rdquo; Desconectada na Evolution API
               </h3>
               <p className="text-xs text-rose-800/90 dark:text-rose-300/90 mt-0.5 leading-relaxed">
                 O WhatsApp do número conectado foi desvinculado (<code className="font-mono text-[11px]">state: close</code>). Escaneie novamente o QR Code no painel da Evolution para retomar os disparos e o atendimento automático.

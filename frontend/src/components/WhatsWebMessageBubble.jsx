@@ -136,11 +136,11 @@ function buildFallbackWaveform(seedStr = '', count = 34) {
   return bars;
 }
 
-function formatWaInlineText(line, isDark) {
+function formatWaInlineText(line, isDark, isOut = false) {
   const urlRegex = /(https?:\/\/[^\s]+)/g;
-  const linkCls = isDark
-    ? 'text-[#53bdeb] underline break-all hover:opacity-85'
-    : 'text-[#027eb5] underline break-all hover:opacity-85';
+  const linkCls = isOut
+    ? 'underline font-semibold break-all opacity-95 hover:opacity-80'
+    : 'text-teal-700 dark:text-teal-300 underline break-all hover:opacity-85';
 
   return String(line || '')
     .split(urlRegex)
@@ -200,7 +200,7 @@ function renderMessageTicks(status, isOut) {
     return <Check className="w-3.5 h-3.5 opacity-75" />;
   }
   if (s === 'READ' || s === 'PLAYED' || s === '3' || s === '4') {
-    return <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />;
+    return <CheckCheck className="w-3.5 h-3.5 opacity-100" />;
   }
   if (s === 'DELIVERY_ACK' || s === '2') {
     return <CheckCheck className="w-3.5 h-3.5 opacity-75" />;
@@ -330,11 +330,11 @@ export function WhatsAppAudioPlayer({
 
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const activeColor = msg.fromMe
-    ? darkTheme
-      ? 'bg-[#53bdeb]'
-      : 'bg-[#00a884]'
-    : 'bg-[#00a884]';
-  const inactiveColor = darkTheme ? 'bg-white/25' : 'bg-stone-400/50';
+    ? 'bg-current opacity-95'
+    : 'bg-emerald-600 dark:bg-emerald-400';
+  const inactiveColor = msg.fromMe
+    ? 'bg-current opacity-30'
+    : 'bg-stone-300 dark:bg-white/25';
 
   return (
     <div className="flex items-center gap-2.5 min-w-[230px] sm:min-w-[270px] pt-0.5">
@@ -363,18 +363,22 @@ export function WhatsAppAudioPlayer({
           ) : (
             <div
               className={`w-10 h-10 rounded-full flex items-center justify-center ${
-                msg.fromMe ? 'bg-emerald-950/40 text-emerald-200' : 'bg-teal-700/30 text-teal-300'
+                msg.fromMe
+                  ? 'bg-black/20 text-current'
+                  : 'bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200'
               }`}
             >
               {isPtt ? <Mic className="w-4 h-4" /> : <Headphones className="w-4 h-4" />}
             </div>
           )}
           <span
-            className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center ${
-              darkTheme ? 'bg-[#202c33]' : 'bg-white'
+            className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center border ${
+              darkTheme
+                ? 'bg-slate-800 border-slate-700 text-emerald-400'
+                : 'bg-white border-stone-200 text-emerald-700'
             }`}
           >
-            <Mic className="w-2.5 h-2.5 text-[#53bdeb]" />
+            <Mic className="w-2.5 h-2.5" />
           </span>
         </div>
       )}
@@ -480,26 +484,14 @@ export function WhatsWebMessageBubble({
   }, [autoDownloadDoc, mediaEntry?.status, mediaEntry?.objectUrl, msg]);
 
   const bubbleBg = isOut
-    ? darkTheme
-      ? 'bg-[#005c4b] text-[#e9edef]'
-      : 'bg-[#d9fdd3] text-[#111b21]'
-    : darkTheme
-      ? 'bg-[#202c33] text-[#e9edef]'
-      : 'bg-white text-[#111b21]';
-
-  const tailFill = isOut
-    ? darkTheme
-      ? '#005c4b'
-      : '#d9fdd3'
-    : darkTheme
-      ? '#202c33'
-      : '#ffffff';
+    ? 'bg-teal-700 text-white shadow-sm'
+    : 'bg-white dark:bg-slate-800 border border-stone-200/90 dark:border-slate-700 text-stone-900 dark:text-stone-100 shadow-xs';
 
   const cornerCls = isFirstInGroup
     ? isOut
-      ? 'rounded-lg rounded-tr-none'
-      : 'rounded-lg rounded-tl-none'
-    : 'rounded-lg';
+      ? 'rounded-2xl rounded-tr-xs'
+      : 'rounded-2xl rounded-tl-xs'
+    : 'rounded-2xl';
 
   const spacingCls = isFirstInGroup ? 'mt-2.5' : 'mt-[3px]';
   const bottomReactionGap = hasReactions ? 'mb-3' : '';
@@ -507,7 +499,7 @@ export function WhatsWebMessageBubble({
   const visualSrc = mediaEntry?.objectUrl || msg?.mediaMeta?.thumbnailDataUrl || '';
   const hasCaption = Boolean(msg.text && msg.text.trim());
 
-  // Sticker transparente sem bolha verde/cinza (estilo real WhatsApp Web)
+  // Sticker transparente sem bolha de fundo
   if (isSticker) {
     return (
       <div className={`flex ${isOut ? 'justify-end' : 'justify-start'} ${spacingCls} ${bottomReactionGap}`}>
@@ -523,14 +515,10 @@ export function WhatsWebMessageBubble({
             <button
               type="button"
               onClick={() => onRequestMedia?.(msg, { force: true })}
-              className={`w-32 h-32 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-[11px] border cursor-pointer ${
-                darkTheme
-                  ? 'bg-[#202c33]/80 border-slate-700 text-slate-300'
-                  : 'bg-white/80 border-stone-200 text-stone-600'
-              }`}
+              className="w-32 h-32 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-[11px] border cursor-pointer bg-white/90 dark:bg-slate-800/90 border-stone-200 dark:border-slate-700 text-stone-600 dark:text-slate-300"
             >
               {mediaEntry?.status === 'loading' ? (
-                <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                <Loader2 className="w-5 h-5 animate-spin text-emerald-500" />
               ) : (
                 <RefreshCw className="w-4 h-4" />
               )}
@@ -538,20 +526,14 @@ export function WhatsWebMessageBubble({
             </button>
           )}
 
-          <div
-            className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] float-right ${
-              darkTheme ? 'bg-[#202c33]/90 text-[#8696a0]' : 'bg-white/90 text-stone-600 shadow-xs'
-            }`}
-          >
+          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] float-right bg-white/90 dark:bg-slate-800/90 border border-stone-200 dark:border-slate-700 text-stone-600 dark:text-slate-300 shadow-xs">
             <span>{formatWaBubbleTime(msg.timestampIso)}</span>
             {renderMessageTicks(msg.status, isOut)}
           </div>
 
           {hasReactions && (
             <div
-              className={`absolute -bottom-2 ${isOut ? 'right-2' : 'left-2'} px-1.5 py-0.5 rounded-full text-xs shadow border flex items-center gap-0.5 ${
-                darkTheme ? 'bg-[#202c33] border-slate-700' : 'bg-white border-stone-200'
-              }`}
+              className={`absolute -bottom-2 ${isOut ? 'right-2' : 'left-2'} px-1.5 py-0.5 rounded-full text-xs shadow border flex items-center gap-0.5 bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700`}
             >
               {msg.reactions.map((r, i) => (
                 <span key={i}>{r.emoji}</span>
@@ -569,38 +551,10 @@ export function WhatsWebMessageBubble({
       data-last-in-group={isLastInGroup ? 'true' : 'false'}
     >
       <div
-        className={`relative max-w-[85%] sm:max-w-[66%] lg:max-w-[58%] shadow-xs ${cornerCls} ${bubbleBg} ${
-          msg.messageType === 'image' || msg.messageType === 'video' ? 'p-1.5' : 'px-3 py-1.5'
+        className={`relative max-w-[85%] sm:max-w-[66%] lg:max-w-[58%] ${cornerCls} ${bubbleBg} ${
+          msg.messageType === 'image' || msg.messageType === 'video' ? 'p-1.5' : 'px-3.5 py-2'
         }`}
       >
-        {/* Rabicho SVG WhatsApp Web apenas na primeira mensagem da sequência */}
-        {isFirstInGroup && (
-          isOut ? (
-            <svg
-              viewBox="0 0 8 13"
-              width="8"
-              height="13"
-              className="absolute top-0 -right-[7px] pointer-events-none"
-            >
-              <path
-                fill={tailFill}
-                d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z"
-              />
-            </svg>
-          ) : (
-            <svg
-              viewBox="0 0 8 13"
-              width="8"
-              height="13"
-              className="absolute top-0 -left-[7px] pointer-events-none"
-            >
-              <path
-                fill={tailFill}
-                d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z"
-              />
-            </svg>
-          )
-        )}
 
         {/* CITAÇÃO / RESPOSTA (QUOTED REPLY) */}
         {msg.quoted && (
@@ -826,7 +780,7 @@ export function WhatsWebMessageBubble({
               darkTheme ? 'bg-black/20' : 'bg-black/5'
             }`}
           >
-            <div className="w-9 h-9 rounded-full bg-teal-600/30 text-teal-300 flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold text-xs shrink-0">
               <User className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
@@ -857,7 +811,7 @@ export function WhatsWebMessageBubble({
           >
             {msg.text.split('\n').map((line, i) => (
               <div key={i}>
-                {line === '' ? <div className="h-2" /> : formatWaInlineText(line, darkTheme)}
+                {line === '' ? <div className="h-2" /> : formatWaInlineText(line, darkTheme, isOut)}
               </div>
             ))}
           </div>
@@ -878,9 +832,7 @@ export function WhatsWebMessageBubble({
         {/* PILULA DE REAÇÕES */}
         {hasReactions && (
           <div
-            className={`absolute -bottom-2.5 ${isOut ? 'right-2' : 'left-2'} px-1.5 py-0.5 rounded-full text-xs shadow border flex items-center gap-0.5 ${
-              darkTheme ? 'bg-[#202c33] border-slate-700' : 'bg-white border-stone-200'
-            }`}
+            className={`absolute -bottom-2.5 ${isOut ? 'right-2' : 'left-2'} px-1.5 py-0.5 rounded-full text-xs shadow border flex items-center gap-0.5 bg-white dark:bg-slate-800 border-stone-200 dark:border-slate-700 text-stone-800 dark:text-stone-100`}
           >
             {msg.reactions.map((r, i) => (
               <span key={i}>{r.emoji}</span>

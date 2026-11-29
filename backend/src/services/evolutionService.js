@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { genAI, CHAT_MODEL, FALLBACK_CHAT_MODELS } from '../config/gemini.js';
 import { supabaseAdmin } from '../config/supabase.js';
+import { getEvolutionConfig } from '../config/evolutionConfig.js';
 import { invalidateCache } from '../utils/memoryCache.js';
 import { generateUnifiedText } from './aiProviderService.js';
 import { processChatMessageCore, ensureUserSession } from '../controllers/chatController.js';
@@ -22,11 +23,6 @@ export {
   formatUniversalPhoneDisplay,
 };
 
-const DEFAULT_EVO_URL = 'https://evo.lynxems.com.br';
-const DEFAULT_EVO_INSTANCE = 'isaac';
-const DEFAULT_EVO_JID = '553175235531@s.whatsapp.net';
-const DEFAULT_CRON_TIME = '09:50';
-const DEFAULT_APP_URL = 'https://isaac.lynxems.com.br/';
 const TIMEZONE = 'America/Sao_Paulo';
 
 // 8 arquétipos distintos de abertura/estrutura para garantir 100% de unicidade textual (Anti-Ban)
@@ -42,15 +38,7 @@ const POLITE_STYLE_VARIATIONS = [
 ];
 
 function getEvoConfig() {
-  return {
-    baseUrl: (process.env.EVOLUTION_API_URL || DEFAULT_EVO_URL).replace(/\/$/, ''),
-    instanceName: (process.env.EVOLUTION_INSTANCE_NAME || DEFAULT_EVO_INSTANCE).trim(),
-    apiKey: (process.env.EVOLUTION_API_KEY || '').trim(),
-    instanceJid: (process.env.EVOLUTION_INSTANCE_JID || DEFAULT_EVO_JID).trim(),
-    cronTime: (process.env.EVOLUTION_DAILY_CRON_TIME || DEFAULT_CRON_TIME).trim(),
-    enabled: String(process.env.EVOLUTION_FOLLOWUP_ENABLED ?? 'true').toLowerCase() !== 'false',
-    appUrl: (process.env.APP_URL || DEFAULT_APP_URL).replace(/\/$/, '') + '/',
-  };
+  return getEvolutionConfig();
 }
 
 /**
@@ -1657,7 +1645,9 @@ export async function getEvolutionIntegrationStatus() {
     dbEnabled,
     envEnabled: cfg.enabled,
     baseUrl: cfg.baseUrl,
-    instanceName: cfg.instanceName,
+    instanceName: cfg.instanceDisplayName,
+    instanceDisplayName: cfg.instanceDisplayName,
+    instancePhone: cfg.instancePhone,
     instanceJid: cfg.instanceJid,
     dailyCronTimeBrt: cfg.cronTime,
     webhookUrlRecommended: `${cfg.appUrl.replace(/\/$/, '')}/api/webhooks/evolution`,
@@ -1696,7 +1686,7 @@ export function startEvolutionDailyScheduler() {
 
   const cfg = getEvoConfig();
   console.log(
-    `⏰ [Evolution Scheduler] Agendado para rodar todos os dias às ${cfg.cronTime} (${TIMEZONE}) — Instância: ${cfg.instanceName}`
+    `⏰ [Evolution Scheduler] Agendado para rodar todos os dias às ${cfg.cronTime} (${TIMEZONE}) — Instância: ${cfg.instanceDisplayName}`
   );
 
   schedulerInterval = setInterval(async () => {

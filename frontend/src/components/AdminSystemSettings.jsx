@@ -1100,7 +1100,7 @@ export default function AdminSystemSettings({ currentUser }) {
                       : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800'
                   }`}
                 >
-                  Instância {evoStatus.instanceName || 'isaac'}:{' '}
+                  Instância {evoStatus.instanceDisplayName || evoStatus.instanceName || 'Plataforma Isaac'}:{' '}
                   {evoStatus?.connectionState?.instance?.state === 'open' ? 'Conectada' : 'Verificar'}
                 </span>
               )}

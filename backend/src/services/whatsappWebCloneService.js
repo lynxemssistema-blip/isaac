@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../config/supabase.js';
+import { getEvolutionConfig } from '../config/evolutionConfig.js';
 import {
   sendWhatsAppTextSafe,
   sendWhatsAppAudioSafe,
@@ -17,15 +18,25 @@ import {
 } from './evolutionOutreachService.js';
 import { getDynamicPublicStorePayload } from './ebookCatalogService.js';
 
-const DEFAULT_EVO_URL = 'https://evo.lynxems.com.br';
-const DEFAULT_EVO_INSTANCE = 'isaac';
-
 function getEvoApiCfg() {
-  return {
-    baseUrl: (process.env.EVOLUTION_API_URL || DEFAULT_EVO_URL).replace(/\/$/, ''),
-    instanceName: (process.env.EVOLUTION_INSTANCE_NAME || DEFAULT_EVO_INSTANCE).trim(),
-    apiKey: (process.env.EVOLUTION_API_KEY || '').trim(),
-  };
+  return getEvolutionConfig();
+}
+
+async function fetchAllWhatsappContacts(maxRows = 10000) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < maxRows; from += pageSize) {
+    const { data, error } = await supabaseAdmin
+      .from('izaque_whatsapp_contacts')
+      .select('*')
+      .order('updated_at', { ascending: false })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    rows.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return { data: rows };
 }
 
 function toDirectJid(rawJidOrPhone = '') {
@@ -564,11 +575,7 @@ export async function getSuperAdminWhatsWebBootstrap() {
     evolutionPostJson(`/chat/findChats/${encodeURIComponent(cfg.instanceName)}`, {}, 8000).catch(
       () => []
     ),
-    supabaseAdmin
-      .from('izaque_whatsapp_contacts')
-      .select('*')
-      .order('updated_at', { ascending: false })
-      .limit(2500),
+    fetchAllWhatsappContacts(10000).catch(() => ({ data: [] })),
     supabaseAdmin
       .from('izaque_user_groups')
       .select('*')
@@ -734,7 +741,9 @@ export async function getSuperAdminWhatsWebBootstrap() {
   return {
     evolutionConnection: {
       connected: Boolean(evoConnected),
-      instanceName: cfg.instanceName,
+      instanceName: cfg.instanceDisplayName,
+      instanceDisplayName: cfg.instanceDisplayName,
+      instancePhone: cfg.instancePhone,
       managerUrl: `${cfg.baseUrl}/manager`,
     },
     chats,
