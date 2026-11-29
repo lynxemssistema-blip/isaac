@@ -694,3 +694,10 @@ html.theme-isaac .nav-pill-active {
   box-shadow: inset 0 0 0 1px #C6E0D0 !important;
 }
 
+/* Redimensionamento vertical habilitado em todas as caixas de texto (persistido via textareaResizePersistence.js) */
+textarea:not([data-no-resize="true"]) {
+  resize: vertical !important;
+  overflow-y: auto !important;
+}
+
+

@@ -15,12 +15,14 @@ import evolutionRoutes from './routes/evolutionRoutes.js';
 import asaasRoutes from './routes/asaasRoutes.js';
 import superadminEbooksRoutes from './routes/superadminEbooksRoutes.js';
 import superadminWhatsappWebRoutes from './routes/superadminWhatsappWebRoutes.js';
+import superadminAuditRoutes from './routes/superadminAuditRoutes.js';
 import ebookStoreRoutes from './routes/ebookStoreRoutes.js';
 import { startEvolutionDailyScheduler } from './services/evolutionService.js';
 import { startEvolutionOutreachScheduler } from './services/evolutionOutreachService.js';
 import { hydrateEvolutionConfigFromDb, getEvolutionConfig } from './config/evolutionConfig.js';
 import { prewarmDemoVoice } from './controllers/voiceController.js';
 import { requireAdmin } from './middlewares/authMiddleware.js';
+import { adminAuditMiddleware } from './middlewares/adminAuditMiddleware.js';
 import { apiGeneralLimiter, webhookLimiter } from './middlewares/rateLimiters.js';
 import {
   handleRobotsTxt,
@@ -119,7 +121,7 @@ app.use(
   cors({
     origin: allowedCorsOrigin,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-audit-vault-token'],
   })
 );
 
@@ -175,7 +177,7 @@ app.use('/api', (req, res, next) => {
 });
 app.get('/api/public/topics', handlePublicTopicsList);
 app.get('/api/public/topics/:slug', handlePublicTopicBySlug);
-app.use('/api/admin', requireAdmin);
+app.use('/api/admin', requireAdmin, adminAuditMiddleware);
 
 // Rotas da API
 app.use('/api', evolutionRoutes);
@@ -188,6 +190,7 @@ app.use('/api', inscriptionRoutes);
 app.use('/api', ebookStoreRoutes);
 app.use('/api', superadminEbooksRoutes);
 app.use('/api', superadminWhatsappWebRoutes);
+app.use('/api', superadminAuditRoutes);
 
 // Servir frontend compilado em produção se o diretório dist existir
 if (fs.existsSync(distPath)) {

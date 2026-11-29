@@ -2182,6 +2182,7 @@ export default function SuperAdminWhatsAppWebPage({
                         <textarea
                           rows={2}
                           enterKeyHint="enter"
+                          data-resize-key="whatsweb-individual-composer"
                           value={composerText}
                           onChange={(e) => setComposerText(e.target.value)}
                           onPaste={handleComposerPaste}
@@ -2196,7 +2197,7 @@ export default function SuperAdminWhatsAppWebPage({
                               ? 'Adicione uma legenda opcional (Ctrl+Enter envia)...'
                               : 'Digite sua mensagem (Enter quebra linha, Ctrl+Enter envia)...'
                           }
-                          className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none resize-none max-h-32 ${inputBg}`}
+                          className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none resize-y max-h-[55vh] ${inputBg}`}
                         />
 
                         <button
@@ -2386,10 +2387,11 @@ export default function SuperAdminWhatsAppWebPage({
                   <textarea
                     rows={2}
                     enterKeyHint="enter"
+                    data-resize-key="whatsweb-group-composer"
                     value={grpContent}
                     onChange={(e) => setGrpContent(e.target.value)}
                     placeholder="Mensagem para todos os membros do grupo (Enter quebra linha)..."
-                    className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none resize-none ${inputBg}`}
+                    className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none resize-y max-h-[55vh] ${inputBg}`}
                   />
 
                   <button

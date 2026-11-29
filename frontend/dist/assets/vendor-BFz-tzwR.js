@@ -1,4 +1,4 @@
-import{r as yc}from"./icons-CU_KKMq2.js";var hi={exports:{}},ve={},yi={exports:{}},gi={};/**
+import{r as yc}from"./icons-BWG2WmTK.js";var hi={exports:{}},ve={},yi={exports:{}},gi={};/**
  * @license React
  * scheduler.production.min.js
  *

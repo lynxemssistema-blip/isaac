@@ -598,7 +598,7 @@ export async function getSuperAdminWhatsWebBootstrap() {
       .select('remote_jid, from_me, message_text, created_at, payload')
       .neq('event_type', SYSTEM_EVO_CONFIG_EVENT_TYPE)
       .neq('remote_jid', SYSTEM_EVO_CONFIG_JID)
-      .not('remote_jid', 'is', null)
+      .like('remote_jid', '%@s.whatsapp.net')
       .order('created_at', { ascending: false })
       .limit(600),
     getSavedOutreachTemplates(),
@@ -893,6 +893,7 @@ export async function getSuperAdminWhatsWebMessages(rawJid, limit = 80) {
       .select('id, from_me, message_text, event_type, created_at, payload')
       .eq('remote_jid', targetJid)
       .neq('event_type', SYSTEM_EVO_CONFIG_EVENT_TYPE)
+      .like('remote_jid', '%@s.whatsapp.net')
       .order('created_at', { ascending: false })
       .limit(safeLimit);
 
