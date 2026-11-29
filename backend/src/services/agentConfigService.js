@@ -323,6 +323,8 @@ export async function resolveUserAccessContext(userId) {
   );
 }
 
+export const normalizeAgentConfig = sanitizeAgentConfig;
+
 export function isAgentAllowedForUser(agent, userCtx = { role: 'user', plan: 'gratuito' }) {
   if (!agent) return false;
   if (agent.slug === 'izaque-master' || agent.slug === 'isaac-master') return true;
@@ -330,11 +332,14 @@ export function isAgentAllowedForUser(agent, userCtx = { role: 'user', plan: 'gr
   if (!cfg || cfg.accessScope !== 'restrito') return true;
   const safeRole = VALID_ROLES.includes(userCtx?.role) ? userCtx.role : 'user';
   if (safeRole === 'master') return true;
-  const safePlan = VALID_PLANS.includes(userCtx?.plan) ? userCtx.plan : 'gratuito';
+  const rawPlan = userCtx?.planTier || userCtx?.plan;
+  const safePlan = VALID_PLANS.includes(rawPlan) ? rawPlan : 'gratuito';
   const allowedRoles = Array.isArray(cfg.allowedRoles) ? cfg.allowedRoles : VALID_ROLES;
   const allowedPlans = Array.isArray(cfg.allowedPlans) ? cfg.allowedPlans : VALID_PLANS;
   return allowedRoles.includes(safeRole) && allowedPlans.includes(safePlan);
 }
+
+export const canUserAccessAgent = isAgentAllowedForUser;
 
 export function buildAgentRuntimeDirectives(agent) {
   if (!agent) return '';
