@@ -86,7 +86,7 @@ export default function SearchableCategoryCombobox({
   };
 
   return (
-    <div ref={containerRef} className="relative min-w-[180px]" onKeyDown={handleKeyDown}>
+    <div ref={containerRef} className="relative w-full sm:w-auto sm:min-w-[180px] min-w-0" onKeyDown={handleKeyDown}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
@@ -104,7 +104,7 @@ export default function SearchableCategoryCombobox({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 z-40 mt-1.5 rounded-xl bg-white dark:bg-slate-900 border border-stone-300 dark:border-slate-700 shadow-xl overflow-hidden min-w-[220px]">
+        <div className="absolute left-0 right-0 z-40 mt-1.5 rounded-xl bg-white dark:bg-slate-900 border border-stone-300 dark:border-slate-700 shadow-xl overflow-hidden min-w-[180px] sm:min-w-[220px] max-w-[calc(100vw-2rem)]">
           <div className="p-2 border-b border-stone-200 dark:border-slate-800 flex items-center gap-1.5 bg-stone-50 dark:bg-slate-950/60">
             <Search className="w-3.5 h-3.5 text-stone-400 shrink-0" />
             <input

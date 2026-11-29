@@ -171,10 +171,10 @@ export default function EbookSalesPage({
         : prod.chaptersDetail || [];
 
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 pb-24">
+      <div className="min-h-[100dvh] w-full [overflow-x:clip] bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 pb-24">
         {/* TOPO DE NAVEGAÇÃO DA LOJA */}
         <div className="bg-slate-950 text-white border-b border-amber-500/30 sticky top-0 z-30">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
+          <div className="w-full max-w-7xl 2xl:max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 sm:gap-3">
               <button
                 type="button"
@@ -224,7 +224,7 @@ export default function EbookSalesPage({
 
         {/* HERO DE VENDA DO PRODUTO (CAPA + OFERTA DIRETA ASAAS) */}
         <section className="relative bg-gradient-to-b from-slate-950 via-teal-950 to-stone-50 dark:to-slate-900 pt-10 pb-16 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          <div className="w-full max-w-7xl 2xl:max-w-[1520px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             {/* COLUNA ESQUERDA: CAPA OFICIAL DE VENDA DO PRODUTO */}
             <div className="lg:col-span-5 flex flex-col items-center">
               <div className="relative group max-w-[330px] w-full">
@@ -376,7 +376,7 @@ export default function EbookSalesPage({
         </section>
 
         {/* CONTEÚDO DETALHADO, ILUSTRAÇÃO 16:9 E CAPÍTULOS */}
-        <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-12">
+        <section className="w-full max-w-7xl 2xl:max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-12">
           {/* ILUSTRAÇÃO PANORÂMICA 16:9 DO TEMA + RESUMO EXECUTIVO */}
           <div className="p-6 sm:p-10 rounded-3xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 shadow-lg space-y-6">
             {prod.illustrationUrl && (
@@ -503,10 +503,10 @@ export default function EbookSalesPage({
   // MODO B: VITRINE GERAL DA LOJA DE EBOOKS (/loja/ebooks)
   // =========================================================================
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 pb-24">
+    <div className="min-h-[100dvh] w-full [overflow-x:clip] bg-stone-50 dark:bg-slate-900 text-stone-800 dark:text-stone-100 pb-24">
       {/* BARRA SUPERIOR DA LOJA */}
       <div className="bg-slate-950 text-white border-b border-amber-500/30 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
+        <div className="w-full max-w-7xl 2xl:max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBackToHome}
@@ -542,7 +542,7 @@ export default function EbookSalesPage({
 
       {/* HERO DA VITRINE + PACOTE COMPLETO 30% OFF */}
       <section className="bg-gradient-to-b from-slate-950 via-teal-950 to-slate-900 text-white py-12 sm:py-16 px-4 sm:px-6 lg:px-8 border-b border-amber-500/30">
-        <div className="max-w-6xl mx-auto space-y-10">
+        <div className="w-full max-w-7xl 2xl:max-w-[1520px] mx-auto space-y-10">
           <div className="text-center max-w-3xl mx-auto space-y-4">
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-semibold">
               <BookOpen className="w-3.5 h-3.5" />
@@ -616,7 +616,7 @@ export default function EbookSalesPage({
       </section>
 
       {/* GRADE DOS 8 EBOOKS INDIVIDUAIS (R$ 19,90 CADA) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 space-y-8">
+      <section className="w-full max-w-7xl 2xl:max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 pt-12 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">

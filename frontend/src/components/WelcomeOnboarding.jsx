@@ -47,8 +47,8 @@ export default function WelcomeOnboarding({ userName = 'Viajante', onComplete })
         <div className="relative z-10 space-y-8">
           {/* Emblema acolhedor de boas-vindas */}
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 border border-teal-700/20 dark:border-teal-500/30 flex items-center justify-center text-teal-800 dark:text-teal-400">
-              <Feather className="w-6 h-6 stroke-[1.75]" />
+            <div className="w-12 h-12 rounded-2xl overflow-hidden border border-black/10 dark:border-white/15 shadow-sm shrink-0">
+              <img src="/isaac-app-icon.png" alt="Plataforma ISAAC" className="w-full h-full object-cover" />
             </div>
             <div>
               <span className="text-xs uppercase tracking-widest font-semibold text-teal-800/80 dark:text-teal-400">

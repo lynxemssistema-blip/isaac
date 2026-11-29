@@ -4200,7 +4200,7 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
                   <select
                     value={activeCustomTemplateId}
                     onChange={(e) => setActiveCustomTemplateId(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-emerald-400 dark:border-emerald-700 text-xs font-semibold text-stone-900 dark:text-white min-w-[230px] cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-emerald-400 dark:border-emerald-700 text-xs font-semibold text-stone-900 dark:text-white w-full sm:w-auto sm:min-w-[230px] max-w-full cursor-pointer"
                   >
                     <option value="">✨ Selecionar Mensagem Personalizada p/ Envio Rápido...</option>
                     {customTemplates.map((tpl) => (
@@ -4778,7 +4778,7 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
       {/* MODAL DO SIMULADOR REALISTA DE WHATSAPP NO CELULAR */}
       {showPhoneVisualizerModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-fadeIn">
-          <div className="w-full max-w-5xl rounded-3xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700/80 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+          <div className="w-full max-w-5xl rounded-3xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700/80 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
             <div className="px-5 py-3.5 bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 text-white flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5">
                 <Smartphone className="w-5 h-5 text-emerald-400" />
@@ -4809,7 +4809,7 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
       {/* MODAL PRÉ-VOO DE PROTEÇÃO DA LINHA E ENVIO ÚNICO ENXUTO C/ CARD DE PREVIEW */}
       {showBulkEbookShieldModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl rounded-3xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700/80 shadow-2xl overflow-hidden">
+          <div className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700/80 shadow-2xl">
             <div className="p-5 bg-gradient-to-r from-indigo-950 via-slate-900 to-teal-950 text-white flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">

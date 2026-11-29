@@ -112,7 +112,7 @@ export default function ChatHermes({ userId }) {
   };
 
   return (
-    <div className="flex flex-col h-screen max-w-4xl mx-auto bg-neutral-950 text-neutral-100 shadow-2xl border-x border-neutral-800/80 font-sans">
+    <div className="flex flex-col h-[100dvh] w-full max-w-6xl mx-auto bg-neutral-950 text-neutral-100 shadow-2xl border-x border-neutral-800/80 font-sans">
       {/* HEADER DO CHAT COM SELETOR DE MENTOR */}
       <header className="px-6 py-3 border-b border-neutral-800 bg-neutral-900/70 backdrop-blur-md sticky top-0 z-10 space-y-2">
         <div className="flex items-center justify-between">

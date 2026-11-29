@@ -1885,8 +1885,8 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
   return (
     <div
       className={`flex ${
-        isDocked ? 'flex-row max-w-[1600px]' : 'flex-col max-w-5xl'
-      } h-full flex-1 w-full mx-auto bg-stone-50 dark:bg-slate-900 sm:border-x border-stone-200/80 dark:border-slate-800 transition-all duration-300 font-sans text-stone-800 dark:text-stone-100 overflow-hidden`}
+        isDocked ? 'flex-row' : 'flex-col'
+      } h-full flex-1 w-full max-w-[1920px] mx-auto bg-stone-50 dark:bg-slate-900 2xl:border-x border-stone-200/80 dark:border-slate-800 transition-all duration-300 font-sans text-stone-800 dark:text-stone-100 overflow-hidden`}
     >
       {/* MODAL DE CONFIGURAÇÕES DE USUÁRIO (Fallback caso usado isoladamente sem App.jsx) */}
       {!onEditGuideName && isSettingsOpen && (
@@ -1904,7 +1904,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
 
       {/* MODO FIXADO / PINADO (SIDEBAR LATERAL DOCKADA AO LADO DO CHAT EM TELAS DESKTOP) */}
       {isDocked && (
-        <aside className="w-80 lg:w-84 xl:w-92 shrink-0 h-full border-r border-stone-200/80 dark:border-slate-800 flex flex-col bg-stone-50 dark:bg-slate-900 z-10 transition-all duration-300 overflow-hidden">
+        <aside className="w-72 lg:w-80 xl:w-88 2xl:w-96 shrink-0 h-full border-r border-stone-200/80 dark:border-slate-800 flex flex-col bg-stone-50 dark:bg-slate-900 z-10 transition-all duration-300 overflow-hidden">
           {renderSidebarContent()}
         </aside>
       )}
@@ -1977,8 +1977,8 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
               )}
             </button>
 
-          <div className="hidden sm:flex w-10 h-10 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 border border-teal-700/20 dark:border-teal-500/30 items-center justify-center text-teal-800 dark:text-teal-400 shrink-0">
-            <Feather className="w-5 h-5 stroke-[1.75]" />
+          <div className="hidden sm:flex w-10 h-10 rounded-2xl overflow-hidden border border-black/10 dark:border-white/15 shadow-xs shrink-0">
+            <img src="/isaac-app-icon.png" alt="Plataforma ISAAC" className="w-full h-full object-cover" />
           </div>
 
           <div className="min-w-0 flex-1">
@@ -2242,7 +2242,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                   }`}
                 >
                   <div
-                    className={`max-w-[92%] sm:max-w-2xl lg:max-w-3xl xl:max-w-4xl p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm ${
+                    className={`max-w-[92%] sm:max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm ${
                       isUser
                         ? 'bg-teal-700 text-white rounded-tr-sm'
                         : 'bg-white dark:bg-slate-800 text-stone-800 dark:text-stone-100 border border-stone-200/80 dark:border-slate-700/70 rounded-tl-sm'

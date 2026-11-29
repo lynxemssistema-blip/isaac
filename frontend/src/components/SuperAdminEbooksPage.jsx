@@ -723,7 +723,7 @@ export default function SuperAdminEbooksPage({
   // 1. CARREGANDO SESSÃO
   if (loadingProfile) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-950 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="text-center space-y-3">
           <Loader2 className="w-8 h-8 text-teal-600 animate-spin mx-auto" />
           <p className="text-xs text-stone-500 dark:text-stone-400">Verificando credenciais Superadmin...</p>
@@ -735,7 +735,7 @@ export default function SuperAdminEbooksPage({
   // 2. NÃO AUTENTICADO -> TELA DE BLOQUEIO COM LOGIN SUPERADMIN
   if (!user) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-950 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 shadow-xl text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
@@ -770,7 +770,7 @@ export default function SuperAdminEbooksPage({
   // 3. AUTENTICADO MAS NÃO É SUPERADMIN MASTER -> ACESSO NEGADO (403)
   if (!isSuperAdmin) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-slate-950 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-stone-50 dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 shadow-xl text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-7 h-7" />
@@ -805,7 +805,7 @@ export default function SuperAdminEbooksPage({
       : 'R$ 111,44');
 
   return (
-    <div className="min-h-screen bg-stone-100/80 dark:bg-slate-950 text-stone-900 dark:text-stone-100">
+    <div className="min-h-[100dvh] w-full bg-stone-100/80 dark:bg-slate-950 text-stone-900 dark:text-stone-100">
       <input
         ref={pdfFileInputRef}
         type="file"
@@ -814,8 +814,8 @@ export default function SuperAdminEbooksPage({
         className="hidden"
       />
       {/* TOPBAR EXCLUSIVA SUPERADMIN */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-stone-200 dark:border-slate-800 px-4 sm:px-8 py-3.5">
-        <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-stone-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 py-3.5">
+        <div className="w-full max-w-[1800px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -863,7 +863,7 @@ export default function SuperAdminEbooksPage({
                   value={dedicationName}
                   onChange={(e) => setDedicationName(e.target.value)}
                   placeholder="Nome p/ dedicatória no rodapé (opcional)"
-                  className="px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 w-52 outline-none focus:border-teal-600"
+                  className="px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-800 dark:text-stone-100 w-full sm:w-56 outline-none focus:border-teal-600"
                   title="Se preenchido, o PDF gerado incluirá a dedicatória nominal na margem inferior de todas as páginas"
                 />
                 <button
@@ -894,7 +894,7 @@ export default function SuperAdminEbooksPage({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6">
+      <main className="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {feedbackMsg && (
           <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />

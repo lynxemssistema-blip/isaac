@@ -136,8 +136,8 @@ export default function ResetPasswordModal({ isOpen, onClose, tokenHash, onOpenF
         </button>
 
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-teal-700/10 dark:bg-teal-500/15 border border-teal-700/20 dark:border-teal-500/30 mb-3 text-teal-800 dark:text-teal-400 shadow-sm">
-            <Feather className="w-6 h-6 stroke-[1.75]" />
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl overflow-hidden border border-black/10 dark:border-white/15 mb-3 shadow-sm">
+            <img src="/isaac-app-icon.png" alt="Plataforma ISAAC" className="w-full h-full object-cover" />
           </div>
           <h2 className="text-xl sm:text-2xl font-serif font-medium tracking-tight text-stone-900 dark:text-stone-50">
             Definir Nova Senha

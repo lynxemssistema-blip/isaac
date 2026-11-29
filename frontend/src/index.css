@@ -3,6 +3,10 @@
 @import "tailwindcss/utilities";
 
 @layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
   :root {
     --sat: env(safe-area-inset-top, 0px);
     --sar: env(safe-area-inset-right, 0px);
@@ -11,6 +15,8 @@
   }
 
   html {
+    width: 100%;
+    max-width: 100%;
     overflow-x: clip;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -19,6 +25,8 @@
   body {
     margin: 0;
     padding: 0;
+    width: 100%;
+    max-width: 100%;
     overflow-x: clip;
     min-height: 100vh;
     min-height: 100dvh;
@@ -27,6 +35,19 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-overflow-scrolling: touch;
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  main {
+    min-width: 0;
+    width: 100%;
   }
 
   /* Previne zoom automático forçado do iOS Safari em inputs quando focados */
