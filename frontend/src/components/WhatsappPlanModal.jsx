@@ -22,7 +22,7 @@ import {
 } from '../services/api';
 import { formatPhoneMask } from './DirectSignupPage';
 
-const ISAAC_WHATSAPP_WA_ME = 'https://wa.me/553175235531?text=Ol%C3%A1%2C%20Isaac!';
+const ISAAC_WHATSAPP_WA_ME = 'https://wa.me/553171094030?text=Ol%C3%A1%2C%20Isaac!';
 const OFFICIAL_ASAAS_MONTHLY_URL = 'https://www.asaas.com/000/c/ak85n2ouw2z6j6xv';
 
 function formatCpfCnpjMask(raw) {

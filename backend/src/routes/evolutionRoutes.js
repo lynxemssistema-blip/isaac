@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import { getEvolutionConfig } from '../config/evolutionConfig.js';
 import {
   processEvolutionWebhookPayload,
   getEvolutionIntegrationStatus,
@@ -57,7 +58,7 @@ function safeTokenEquals(a, b) {
 
 function isValidEvolutionWebhookRequest(req) {
   const customSecret = (process.env.EVOLUTION_WEBHOOK_SECRET || '').trim();
-  const instanceApiKey = (process.env.EVOLUTION_API_KEY || '').trim();
+  const instanceApiKey = getEvolutionConfig().apiKey;
   const allowedSecrets = [customSecret, instanceApiKey].filter(Boolean);
 
   if (allowedSecrets.length === 0) {
