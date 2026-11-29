@@ -1416,9 +1416,9 @@ export default function AdminProjectPlanning({ currentUser }) {
       {/* ========================================================================= */}
       {viewMode === 'list' && (
         <div className="bg-white dark:bg-slate-800 rounded-3xl border border-stone-200/80 dark:border-slate-700 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[62dvh]">
             <table className="w-full text-left text-xs text-stone-600 dark:text-stone-300">
-              <thead className="bg-stone-50 dark:bg-slate-900/60 border-b border-stone-200 dark:border-slate-700 uppercase tracking-wider text-[10px] text-stone-500 dark:text-stone-400 font-semibold">
+              <thead className="sticky top-0 z-10 bg-stone-50 dark:bg-slate-900 border-b border-stone-200 dark:border-slate-700 uppercase tracking-wider text-[10px] text-stone-500 dark:text-stone-400 font-semibold">
                 <tr>
                   <th className="py-3.5 px-4">Atividade</th>
                   <th className="py-3.5 px-4">Etapa</th>
@@ -2865,9 +2865,9 @@ export default function AdminProjectPlanning({ currentUser }) {
               Registro das últimas notificações automáticas e manuais disparadas via SMTP pelo sistema.
             </p>
 
-            <div className="overflow-x-auto border border-stone-200 dark:border-slate-700 rounded-2xl">
+            <div className="overflow-auto max-h-[55dvh] border border-stone-200 dark:border-slate-700 rounded-2xl">
               <table className="w-full text-left text-xs text-stone-600 dark:text-stone-300">
-                <thead className="bg-stone-50 dark:bg-slate-900/60 uppercase tracking-wider text-[10px] text-stone-500 font-semibold border-b border-stone-200 dark:border-slate-700">
+                <thead className="sticky top-0 z-10 bg-stone-50 dark:bg-slate-900 uppercase tracking-wider text-[10px] text-stone-500 font-semibold border-b border-stone-200 dark:border-slate-700">
                   <tr>
                     <th className="py-2.5 px-3">Data / Hora</th>
                     <th className="py-2.5 px-3">Destinatário</th>

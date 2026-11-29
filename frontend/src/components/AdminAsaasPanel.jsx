@@ -410,9 +410,9 @@ export default function AdminAsaasPanel({ currentUser }) {
             Nenhum usuário com função WhatsApp ativa no momento.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-stone-200/80 dark:border-slate-700">
+          <div className="overflow-auto max-h-[62dvh] rounded-2xl border border-stone-200/80 dark:border-slate-700">
             <table className="w-full text-left text-xs text-stone-700 dark:text-stone-300">
-              <thead className="bg-stone-100/80 dark:bg-slate-900 uppercase text-[10px] text-stone-500 font-semibold border-b border-stone-200 dark:border-slate-700">
+              <thead className="sticky top-0 z-10 bg-stone-100 dark:bg-slate-900 uppercase text-[10px] text-stone-500 font-semibold border-b border-stone-200 dark:border-slate-700">
                 <tr>
                   <th className="p-3.5">Usuário</th>
                   <th className="p-3.5">WhatsApp</th>
@@ -504,9 +504,9 @@ export default function AdminAsaasPanel({ currentUser }) {
             Nenhuma cobrança gerada ainda no Asaas. Assim que o primeiro membro optar pelo Plano Mensal de R$ 14,99, os pagamentos e faturas do Asaas aparecerão automaticamente aqui.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-stone-200/80 dark:border-slate-700">
+          <div className="overflow-auto max-h-[62dvh] rounded-2xl border border-stone-200/80 dark:border-slate-700">
             <table className="w-full text-left text-xs text-stone-700 dark:text-stone-300">
-              <thead className="bg-stone-100/80 dark:bg-slate-900 uppercase text-[10px] text-stone-500 font-semibold border-b border-stone-200 dark:border-slate-700">
+              <thead className="sticky top-0 z-10 bg-stone-100 dark:bg-slate-900 uppercase text-[10px] text-stone-500 font-semibold border-b border-stone-200 dark:border-slate-700">
                 <tr>
                   <th className="p-3.5">Cliente (Grupo {groupLabel})</th>
                   <th className="p-3.5">Produto / Origem</th>

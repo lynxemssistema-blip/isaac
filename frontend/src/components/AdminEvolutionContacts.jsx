@@ -2845,10 +2845,10 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
               Nenhuma mensagem personalizada criada ainda. Clique em <strong>&ldquo;Criar Nova Mensagem&rdquo;</strong> acima ou em <strong>&ldquo;Duplicar como Nova&rdquo;</strong> em qualquer um dos 4 modelos padrões abaixo.
             </div>
           ) : templatesViewMode === 'table' ? (
-            <div className="overflow-x-auto rounded-2xl border border-emerald-200/80 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90">
+            <div className="overflow-auto max-h-[60dvh] rounded-2xl border border-emerald-200/80 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90">
               <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-stone-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-stone-50/90 dark:bg-slate-950/60">
+                <thead className="sticky top-0 z-10 bg-stone-100 dark:bg-slate-950">
+                  <tr className="border-b border-stone-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-stone-500 dark:text-stone-400">
                     <th className="py-2.5 px-3 font-bold">Título</th>
                     <th className="py-2.5 px-3 font-bold whitespace-nowrap">Tipo</th>
                     <th className="py-2.5 px-3 font-bold">Prévia do Texto</th>
@@ -3208,10 +3208,10 @@ _(If you prefer not to receive updates on WhatsApp, simply reply "stop".)_`,
             </div>
 
             {templatesViewMode === 'table' ? (
-              <div className="overflow-x-auto rounded-2xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+              <div className="overflow-auto max-h-[60dvh] rounded-2xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                 <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-stone-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-stone-50 dark:bg-slate-950/60">
+                  <thead className="sticky top-0 z-10 bg-stone-100 dark:bg-slate-950">
+                    <tr className="border-b border-stone-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-stone-500 dark:text-stone-400">
                       <th className="py-2.5 px-3 font-bold">Modelo / Idioma</th>
                       <th className="py-2.5 px-3 font-bold">Público</th>
                       <th className="py-2.5 px-3 font-bold">Prévia do Texto</th>
