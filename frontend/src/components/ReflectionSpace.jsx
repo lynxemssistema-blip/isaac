@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Feather,
@@ -352,12 +352,16 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
   const isRecordingCancelledRef = useRef(false);
   const endRef = useRef(null);
   const chatScrollRef = useRef(null);
+  const chatContentRef = useRef(null);
   const chatInputRef = useRef(null);
   const isDraggingComposerRef = useRef(false);
   const [isDraggingComposer, setIsDraggingComposer] = useState(false);
   const [composerHeight, setComposerHeight] = useState(() => readSavedComposerHeight(user?.id));
   const appliedComposerHeightRef = useRef(composerHeight);
   const isUserNearBottomRef = useRef(true);
+  const isProgrammaticScrollRef = useRef(false);
+  const needsInitialBottomPinRef = useRef(true);
+  const programmaticScrollTimerRef = useRef(null);
   const [showScrollBottomPill, setShowScrollBottomPill] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState(null);
   const [visibleWindowSize, setVisibleWindowSize] = useState(CHAT_VIRTUAL_WINDOW_STEP);
@@ -796,6 +800,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
     try {
       setLoadingHistory(true);
       setVisibleWindowSize(CHAT_VIRTUAL_WINDOW_STEP);
+      needsInitialBottomPinRef.current = true;
       isUserNearBottomRef.current = true;
       setShowScrollBottomPill(false);
       setActiveSessionId(sessionId);
@@ -834,6 +839,8 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
   const handleCreateNewSession = async () => {
     if (!user?.id || isCreatingSession) return;
     setIsCreatingSession(true);
+    needsInitialBottomPinRef.current = true;
+    isUserNearBottomRef.current = true;
     try {
       const newSession = await createUserSession(user.id, 'Nova Reflexão');
       if (newSession) {
@@ -961,6 +968,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
   };
 
   const handleChatScroll = () => {
+    if (isProgrammaticScrollRef.current) return;
     const el = chatScrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -969,17 +977,45 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
     setShowScrollBottomPill(!nearBottom && reflections.length > 2);
   };
 
-  const scrollToLatestSmooth = (instant = false) => {
+  const pinScrollToBottomInstant = useCallback(() => {
     const el = chatScrollRef.current;
     isUserNearBottomRef.current = true;
     setShowScrollBottomPill(false);
+    isProgrammaticScrollRef.current = true;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+    endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+    requestAnimationFrame(() => {
+      if (chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }
+      isProgrammaticScrollRef.current = false;
+    });
+  }, []);
+
+  const scrollToLatestSmooth = (instant = false) => {
+    if (instant) {
+      pinScrollToBottomInstant();
+      return;
+    }
+    const el = chatScrollRef.current;
+    isUserNearBottomRef.current = true;
+    setShowScrollBottomPill(false);
+    isProgrammaticScrollRef.current = true;
+    if (programmaticScrollTimerRef.current) {
+      clearTimeout(programmaticScrollTimerRef.current);
+    }
+    programmaticScrollTimerRef.current = setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 450);
     if (el) {
       el.scrollTo({
         top: el.scrollHeight,
-        behavior: instant ? 'auto' : 'smooth',
+        behavior: 'smooth',
       });
     } else {
-      endRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   };
 
@@ -1025,18 +1061,84 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
 
   const greeting = getGreeting();
 
+  // Marca necessidade de ancoragem inicial sempre que trocar de conversa ou recarregar histórico
+  useEffect(() => {
+    needsInitialBottomPinRef.current = true;
+    isUserNearBottomRef.current = true;
+  }, [activeSessionId]);
+
+  // Ao abrir o chat com Isaac ou concluir o carregamento do histórico, posiciona imediatamente na última mensagem
+  useLayoutEffect(() => {
+    if (loadingHistory || reflections.length === 0) return;
+    if (!needsInitialBottomPinRef.current) return;
+
+    pinScrollToBottomInstant();
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      pinScrollToBottomInstant();
+      raf2 = requestAnimationFrame(() => {
+        if (isUserNearBottomRef.current) pinScrollToBottomInstant();
+      });
+    });
+    const t80 = setTimeout(() => {
+      if (isUserNearBottomRef.current) pinScrollToBottomInstant();
+    }, 80);
+    const t260 = setTimeout(() => {
+      if (isUserNearBottomRef.current) pinScrollToBottomInstant();
+      needsInitialBottomPinRef.current = false;
+    }, 260);
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      clearTimeout(t80);
+      clearTimeout(t260);
+    };
+  }, [loadingHistory, activeSessionId, reflections.length, pinScrollToBottomInstant]);
+
+  // Observa variações de altura do container/conteúdo (fontes, imagens, textarea redimensionado, sugestões)
+  useEffect(() => {
+    const scrollEl = chatScrollRef.current;
+    const contentEl = chatContentRef.current;
+    if (!scrollEl || typeof ResizeObserver === 'undefined') return undefined;
+
+    const ro = new ResizeObserver(() => {
+      if (loadingHistory || !isUserNearBottomRef.current) return;
+      isProgrammaticScrollRef.current = true;
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+      requestAnimationFrame(() => {
+        isProgrammaticScrollRef.current = false;
+      });
+    });
+
+    ro.observe(scrollEl);
+    if (contentEl) ro.observe(contentEl);
+    return () => ro.disconnect();
+  }, [loadingHistory]);
+
   // Prevenção de CLS no Streaming: ancora suavemente apenas se o usuário estiver acompanhando o final
   useEffect(() => {
+    if (loadingHistory) return;
     if (!isUserNearBottomRef.current) return;
     const el = chatScrollRef.current;
     if (!el) return;
-    if (streamingMessageId) {
-      // Durante o streaming token a token, usa ajuste imediato sem animação concorrente para zero salto visual
+    if (streamingMessageId || needsInitialBottomPinRef.current) {
+      isProgrammaticScrollRef.current = true;
       el.scrollTop = el.scrollHeight;
+      requestAnimationFrame(() => {
+        isProgrammaticScrollRef.current = false;
+      });
     } else {
+      isProgrammaticScrollRef.current = true;
+      if (programmaticScrollTimerRef.current) {
+        clearTimeout(programmaticScrollTimerRef.current);
+      }
+      programmaticScrollTimerRef.current = setTimeout(() => {
+        isProgrammaticScrollRef.current = false;
+      }, 450);
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
-  }, [reflections, isReflecting, streamingMessageId]);
+  }, [reflections, isReflecting, streamingMessageId, loadingHistory]);
 
   // Limpeza de áudio ao desmontar (HTML5 Audio e Web Speech API)
   useEffect(() => {
@@ -2171,8 +2273,9 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
         role="log"
         aria-live="polite"
         aria-label="Histórico de mensagens da sessão"
-        className="flex-1 overflow-y-auto overscroll-contain chat-scroll-container px-3 sm:px-6 py-3 sm:py-6 space-y-4 relative"
+        className="flex-1 overflow-y-auto overscroll-contain chat-scroll-container px-3 sm:px-6 py-3 sm:py-6 relative"
       >
+        <div ref={chatContentRef} className="space-y-4">
         {activeGuidedTopic && (
           <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 shadow-xs mb-2">
             <div className="flex items-start gap-2.5">
@@ -2237,9 +2340,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                 <BubbleWrapper
                   key={item.id}
                   {...wrapperProps}
-                  className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} ${
-                    !isRecentAnimated && !isStreamingThis ? 'chat-bubble-virtualized' : ''
-                  }`}
+                  className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
                 >
                   <div
                     className={`max-w-[92%] sm:max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm ${
@@ -2386,7 +2487,8 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
           </div>
         )}
 
-        <div ref={endRef} />
+        <div ref={endRef} className="h-1 shrink-0" />
+        </div>
       </div>
 
       {/* FOOTER DE ENTRADA RESPONSIVO */}

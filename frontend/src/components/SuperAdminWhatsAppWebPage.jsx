@@ -69,6 +69,47 @@ import {
 } from '../services/adminApi';
 import WhatsappCustomTemplateModal from './WhatsappCustomTemplateModal';
 import { THEMES, ALL_THEMES, getCurrentTheme, saveAppTheme } from '../services/themeService';
+import { updateUserProfile } from '../services/api';
+
+const WHATSWEB_LAYOUT_STORAGE_KEY = 'isaac_whatsweb_layout_v1';
+const DEFAULT_SIDEBAR_WIDTH = 380;
+const MIN_SIDEBAR_WIDTH = 240;
+const DEFAULT_COMPOSER_HEIGHT = 66;
+const MIN_COMPOSER_HEIGHT = 46;
+
+function clampSidebarWidth(rawWidth) {
+  const maxW =
+    typeof window !== 'undefined'
+      ? Math.max(320, Math.min(720, Math.floor(window.innerWidth * 0.6)))
+      : 720;
+  const n = Number(rawWidth);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_SIDEBAR_WIDTH;
+  return Math.max(MIN_SIDEBAR_WIDTH, Math.min(maxW, Math.round(n)));
+}
+
+function clampComposerHeight(rawHeight) {
+  const maxH =
+    typeof window !== 'undefined'
+      ? Math.max(120, Math.min(420, Math.floor(window.innerHeight * 0.5)))
+      : 420;
+  const n = Number(rawHeight);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_COMPOSER_HEIGHT;
+  return Math.max(MIN_COMPOSER_HEIGHT, Math.min(maxH, Math.round(n)));
+}
+
+function readSavedWhatsWebLayout() {
+  try {
+    const raw = localStorage.getItem(WHATSWEB_LAYOUT_STORAGE_KEY);
+    if (!raw) return { sidebarWidth: DEFAULT_SIDEBAR_WIDTH, composerHeight: DEFAULT_COMPOSER_HEIGHT };
+    const parsed = JSON.parse(raw);
+    return {
+      sidebarWidth: clampSidebarWidth(parsed?.sidebarWidth),
+      composerHeight: clampComposerHeight(parsed?.composerHeight),
+    };
+  } catch {
+    return { sidebarWidth: DEFAULT_SIDEBAR_WIDTH, composerHeight: DEFAULT_COMPOSER_HEIGHT };
+  }
+}
 
 function getAvatarInitials(name = '') {
   const parts = String(name || '')
@@ -82,14 +123,22 @@ function getAvatarInitials(name = '') {
   return (parts[0] || 'W').slice(0, 2).toUpperCase();
 }
 
-function ContactAvatar({ src, name, sizeClass = 'w-10 h-10', textClass = 'text-sm' }) {
-  const [imgError, setImgError] = useState(false);
+function ContactAvatar({
+  src,
+  fallbackSrc = '',
+  name,
+  sizeClass = 'w-10 h-10',
+  textClass = 'text-sm',
+}) {
+  const [imgStage, setImgStage] = useState(0); // 0 = src, 1 = fallbackSrc, 2 = initials
 
   useEffect(() => {
-    setImgError(false);
-  }, [src]);
+    setImgStage(0);
+  }, [src, fallbackSrc]);
 
-  if (!src || imgError) {
+  const activeSrc = imgStage === 0 ? src : imgStage === 1 ? fallbackSrc : '';
+
+  if (!activeSrc) {
     return (
       <div
         className={`${sizeClass} rounded-full bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200 font-bold ${textClass} flex items-center justify-center shrink-0 border border-stone-300/60 dark:border-slate-600/60 select-none`}
@@ -101,9 +150,15 @@ function ContactAvatar({ src, name, sizeClass = 'w-10 h-10', textClass = 'text-s
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={name || 'Contato'}
-      onError={() => setImgError(true)}
+      onError={() => {
+        if (imgStage === 0 && fallbackSrc && fallbackSrc !== src) {
+          setImgStage(1);
+        } else {
+          setImgStage(2);
+        }
+      }}
       className={`${sizeClass} rounded-full object-cover shrink-0 bg-stone-200 dark:bg-slate-700`}
     />
   );
@@ -378,6 +433,136 @@ export default function SuperAdminWhatsAppWebPage({
   const [sendingGrpBroadcast, setSendingGrpBroadcast] = useState(false);
   const [showGrpQuickReplies, setShowGrpQuickReplies] = useState(false);
 
+  // Largura da barra lateral + Altura da barra inferior ajustáveis e persistidas
+  const [isDesktopMd, setIsDesktopMd] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const [sidebarWidth, setSidebarWidth] = useState(() => readSavedWhatsWebLayout().sidebarWidth);
+  const [composerHeight, setComposerHeight] = useState(() => readSavedWhatsWebLayout().composerHeight);
+  const [draggingSplit, setDraggingSplit] = useState(null); // null | 'sidebar' | 'composer'
+  const localLayoutTouchedRef = useRef(false);
+  const layoutSyncTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e) => setIsDesktopMd(e.matches);
+    setIsDesktopMd(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    const cloudLayout = profile?.preferences?.whatsweb_layout;
+    if (!cloudLayout || localLayoutTouchedRef.current) return;
+    let hasLocal = false;
+    try {
+      hasLocal = Boolean(localStorage.getItem(WHATSWEB_LAYOUT_STORAGE_KEY));
+    } catch {
+      hasLocal = false;
+    }
+    if (!hasLocal) {
+      const nextW = clampSidebarWidth(cloudLayout.sidebarWidth);
+      const nextH = clampComposerHeight(cloudLayout.composerHeight);
+      setSidebarWidth(nextW);
+      setComposerHeight(nextH);
+      try {
+        localStorage.setItem(
+          WHATSWEB_LAYOUT_STORAGE_KEY,
+          JSON.stringify({ sidebarWidth: nextW, composerHeight: nextH })
+        );
+      } catch {
+        // noop
+      }
+    }
+  }, [profile?.preferences?.whatsweb_layout]);
+
+  const persistWhatsWebLayout = useCallback(
+    (nextWidth, nextHeight) => {
+      const cleanW = clampSidebarWidth(nextWidth);
+      const cleanH = clampComposerHeight(nextHeight);
+      localLayoutTouchedRef.current = true;
+      try {
+        localStorage.setItem(
+          WHATSWEB_LAYOUT_STORAGE_KEY,
+          JSON.stringify({ sidebarWidth: cleanW, composerHeight: cleanH })
+        );
+      } catch {
+        // noop
+      }
+      if (user?.id) {
+        if (layoutSyncTimerRef.current) clearTimeout(layoutSyncTimerRef.current);
+        layoutSyncTimerRef.current = setTimeout(() => {
+          updateUserProfile(user.id, {
+            preferences: {
+              ...(profile?.preferences || {}),
+              whatsweb_layout: {
+                sidebarWidth: cleanW,
+                composerHeight: cleanH,
+              },
+            },
+          }).catch(() => {});
+        }, 600);
+      }
+    },
+    [user?.id, profile?.preferences]
+  );
+
+  const handleStartSidebarDrag = (e) => {
+    if (!isDesktopMd) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    let latestWidth = startWidth;
+    setDraggingSplit('sidebar');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (moveEv) => {
+      latestWidth = clampSidebarWidth(startWidth + (moveEv.clientX - startX));
+      setSidebarWidth(latestWidth);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setDraggingSplit(null);
+      persistWhatsWebLayout(latestWidth, composerHeight);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const handleStartComposerDrag = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = composerHeight;
+    let latestHeight = startHeight;
+    setDraggingSplit('composer');
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (moveEv) => {
+      latestHeight = clampComposerHeight(startHeight + (startY - moveEv.clientY));
+      setComposerHeight(latestHeight);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setDraggingSplit(null);
+      persistWhatsWebLayout(sidebarWidth, latestHeight);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   const showToast = (msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 4500);
@@ -503,7 +688,22 @@ export default function SuperAdminWhatsAppWebPage({
     if (!selectedChatJid) return null;
     const fromChat = chats.find((c) => c.jid === selectedChatJid);
     const fromAll = allContacts.find((c) => c.jid === selectedChatJid);
-    if (fromChat && fromAll) return { ...fromChat, ...fromAll, lastMessageText: fromChat.lastMessageText, lastMessageAt: fromChat.lastMessageAt };
+    if (fromChat && fromAll) {
+      const livePic = fromChat.profilePicUrl || fromAll.profilePicUrl || null;
+      const backupPic =
+        fromChat.profilePicUrl && fromAll.profilePicUrl && fromChat.profilePicUrl !== fromAll.profilePicUrl
+          ? fromAll.profilePicUrl
+          : null;
+      return {
+        ...fromChat,
+        ...fromAll,
+        profilePicUrl: livePic,
+        fallbackProfilePicUrl: backupPic,
+        displayName: fromAll.displayName || fromChat.displayName,
+        lastMessageText: fromChat.lastMessageText,
+        lastMessageAt: fromChat.lastMessageAt,
+      };
+    }
     return fromChat || fromAll || {
       jid: selectedChatJid,
       phoneDigits: selectedChatJid.split('@')[0],
@@ -1166,9 +1366,10 @@ export default function SuperAdminWhatsAppWebPage({
         {/* COLUNA ESQUERDA: LISTA DE CONVERSAS, GRUPOS & CONTATOS       */}
         {/* ============================================================ */}
         <aside
+          style={{ width: isDesktopMd ? `${sidebarWidth}px` : undefined }}
           className={`${
             hasOpenConversation ? 'hidden md:flex' : 'flex'
-          } w-full md:w-[320px] lg:w-[360px] xl:w-[400px] 2xl:w-[440px] flex-col border-r shrink-0 min-h-0 ${sidebarBg}`}
+          } w-full md:w-auto flex-col border-r shrink-0 min-h-0 ${sidebarBg}`}
         >
           {/* TOPBAR ESQUERDA */}
           <div className={`px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0 ${headerBg}`}>
@@ -1528,6 +1729,32 @@ export default function SuperAdminWhatsAppWebPage({
           </div>
         </aside>
 
+        {/* DIVISOR VERTICAL ARRASTÁVEL (AJUSTA LARGURA DA COLUNA ESQUERDA) */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Arraste para ajustar a largura da lista de conversas"
+          title="Arraste para ajustar a largura (duplo clique para restaurar)"
+          onPointerDown={handleStartSidebarDrag}
+          onDoubleClick={() => {
+            setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+            persistWhatsWebLayout(DEFAULT_SIDEBAR_WIDTH, composerHeight);
+          }}
+          className={`hidden md:flex w-2 -mx-0.5 cursor-col-resize select-none touch-none relative z-20 group items-center justify-center shrink-0 transition-colors ${
+            draggingSplit === 'sidebar'
+              ? 'bg-teal-600/25'
+              : 'hover:bg-teal-600/15'
+          }`}
+        >
+          <span
+            className={`w-0.5 h-12 rounded-full transition-colors ${
+              draggingSplit === 'sidebar'
+                ? 'bg-teal-500'
+                : 'bg-stone-300 dark:bg-slate-700 group-hover:bg-teal-500'
+            }`}
+          />
+        </div>
+
         {/* ============================================================ */}
         {/* PAINEL DIREITO: CONVERSA INDIVIDUAL OU SALA DO GRUPO         */}
         {/* ============================================================ */}
@@ -1597,6 +1824,7 @@ export default function SuperAdminWhatsAppWebPage({
 
                     <ContactAvatar
                       src={activeContact.profilePicUrl}
+                      fallbackSrc={activeContact.fallbackProfilePicUrl}
                       name={activeContact.displayName}
                       sizeClass="w-10 h-10"
                       textClass="text-xs"
@@ -1892,6 +2120,34 @@ export default function SuperAdminWhatsAppWebPage({
               </div>
 
               {/* COMPOSER INDIVIDUAL */}
+              {/* DIVISOR HORIZONTAL ARRASTÁVEL (AJUSTA ALTURA DA BARRA DE DIGITAÇÃO) */}
+              {activeContact.humanEnabled && (
+                <div
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Arraste para ajustar a altura da área de digitação"
+                  title="Arraste para ajustar a altura (duplo clique para restaurar)"
+                  onPointerDown={handleStartComposerDrag}
+                  onDoubleClick={() => {
+                    setComposerHeight(DEFAULT_COMPOSER_HEIGHT);
+                    persistWhatsWebLayout(sidebarWidth, DEFAULT_COMPOSER_HEIGHT);
+                  }}
+                  className={`w-full h-2.5 -mt-1.5 cursor-row-resize select-none touch-none relative z-20 group flex items-center justify-center shrink-0 transition-colors ${
+                    draggingSplit === 'composer'
+                      ? 'bg-teal-600/20'
+                      : 'hover:bg-teal-600/12'
+                  }`}
+                >
+                  <span
+                    className={`w-14 h-1 rounded-full transition-colors ${
+                      draggingSplit === 'composer'
+                        ? 'bg-teal-500'
+                        : 'bg-stone-300 dark:bg-slate-700 group-hover:bg-teal-500'
+                    }`}
+                  />
+                </div>
+              )}
+
               <footer className={`p-3 border-t relative shrink-0 ${headerBg}`}>
                 <input
                   ref={fileInputImageRef}
@@ -2208,7 +2464,8 @@ export default function SuperAdminWhatsAppWebPage({
                         <textarea
                           rows={2}
                           enterKeyHint="enter"
-                          data-resize-key="whatsweb-individual-composer"
+                          data-no-resize="true"
+                          style={{ height: `${composerHeight}px` }}
                           value={composerText}
                           onChange={(e) => setComposerText(e.target.value)}
                           onPaste={handleComposerPaste}
@@ -2223,7 +2480,7 @@ export default function SuperAdminWhatsAppWebPage({
                               ? 'Adicione uma legenda opcional (Ctrl+Enter envia)...'
                               : 'Digite sua mensagem (Enter quebra linha, Ctrl+Enter envia)...'
                           }
-                          className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none resize-y max-h-[55vh] ${inputBg}`}
+                          className={`flex-1 px-3.5 py-2 rounded-2xl text-xs sm:text-sm outline-none overflow-y-auto ${inputBg}`}
                         />
 
                         <button

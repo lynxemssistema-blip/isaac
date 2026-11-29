@@ -760,7 +760,11 @@ export async function getSuperAdminWhatsWebBootstrap() {
     const candidateType = parsedLast?.messageType || 'text';
     const candidateFromMe = Boolean(rawChat?.lastMessage?.key?.fromMe);
     const candidateUnread = Number(rawChat?.unreadCount || 0);
-    const candidatePic = rawChat?.profilePicUrl || matched?.profilePicUrl || null;
+    const liveEvoPic = rawChat?.profilePicUrl || null;
+    if (matched && liveEvoPic) {
+      matched.profilePicUrl = liveEvoPic;
+    }
+    const candidatePic = liveEvoPic || matched?.profilePicUrl || null;
     const candidateDisplayName =
       matched?.displayName ||
       rawChat?.pushName ||
@@ -778,7 +782,11 @@ export async function getSuperAdminWhatsWebBootstrap() {
         if (candidateLastAt) existing.lastMessageAt = candidateLastAt;
       }
       existing.unreadCount = Math.max(Number(existing.unreadCount || 0), candidateUnread);
-      if (!existing.profilePicUrl && candidatePic) existing.profilePicUrl = candidatePic;
+      if (liveEvoPic) {
+        existing.profilePicUrl = liveEvoPic;
+      } else if (!existing.profilePicUrl && candidatePic) {
+        existing.profilePicUrl = candidatePic;
+      }
       if ((!existing.displayName || /^\+?\d[\d\s()-]+$/.test(existing.displayName)) && rawChat?.pushName) {
         existing.displayName = matched?.displayName || rawChat.pushName || existing.displayName;
       }
