@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import pg from 'pg';
 import { supabaseAdmin } from '../config/supabase.js';
-import { getEvolutionConfig } from '../config/evolutionConfig.js';
+import { getEvolutionConfig, hydrateEvolutionConfigFromDb } from '../config/evolutionConfig.js';
 import { invalidateCache } from '../utils/memoryCache.js';
 import {
   COMPLETE_BUNDLE_PRODUCT,
@@ -1505,6 +1505,7 @@ async function fetchPaginatedSupabaseRows(buildQueryFn, maxRows = 5000) {
  *    Cruza automaticamente pelo telefone para classificar quem JÁ ESTÁ no App e quem NÃO ESTÁ
  */
 export async function syncEvolutionContactsToDatabase() {
+  await hydrateEvolutionConfigFromDb().catch(() => {});
   const cfg = getEvoConfig();
   if (!cfg.apiKey) {
     throw new Error('EVOLUTION_API_KEY não configurada.');
@@ -3299,6 +3300,7 @@ export async function getOutreachDashboardOverview({ search = '', filter = 'all'
     }
   }
 
+  await hydrateEvolutionConfigFromDb().catch(() => {});
   const evoCfg = getEvoConfig();
   const evoConnected = await isEvolutionInstanceConnected();
 

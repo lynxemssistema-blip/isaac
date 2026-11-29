@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { getEvolutionConfig } from '../config/evolutionConfig.js';
+import { getEvolutionConfig, hydrateEvolutionConfigFromDb } from '../config/evolutionConfig.js';
 import {
   processEvolutionWebhookPayload,
   getEvolutionIntegrationStatus,
@@ -76,6 +76,7 @@ function isValidEvolutionWebhookRequest(req) {
 }
 
 async function handleWebhookRequest(req, res) {
+  await hydrateEvolutionConfigFromDb().catch(() => {});
   if (!isValidEvolutionWebhookRequest(req)) {
     console.warn('⚠️ [Evolution Webhook] Tentativa bloqueada sem credencial válida.');
     return res.status(401).json({ error: 'Webhook Evolution não autorizado.' });

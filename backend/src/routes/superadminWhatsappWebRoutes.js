@@ -7,6 +7,7 @@ import {
   setSuperAdminContactAttendance,
   setSuperAdminContactGroups,
   sendSuperAdminWhatsWebMessage,
+  buildSuperAdminContactsVcf,
 } from '../services/whatsappWebCloneService.js';
 
 const router = express.Router();
@@ -91,6 +92,21 @@ router.post('/superadmin/whatsapp/messages/send', async (req, res) => {
   } catch (err) {
     console.error('❌ [POST /api/superadmin/whatsapp/messages/send]:', err.message);
     return res.status(400).json({ error: err.message || 'Falha ao enviar mensagem.' });
+  }
+});
+
+router.get('/superadmin/whatsapp/contacts/export-vcf', async (req, res) => {
+  try {
+    const onlyLegacy = String(req.query?.onlyLegacy || '').toLowerCase() === 'true';
+    const vcf = await buildSuperAdminContactsVcf({ onlyLegacy });
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Content-Type', 'text/vcard; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${vcf.filename}"`);
+    res.setHeader('X-Contacts-Count', String(vcf.count || 0));
+    return res.status(200).send(vcf.vcfContent);
+  } catch (err) {
+    console.error('❌ [GET /api/superadmin/whatsapp/contacts/export-vcf]:', err.message);
+    return res.status(500).json({ error: err.message || 'Falha ao exportar contatos em .VCF.' });
   }
 });
 

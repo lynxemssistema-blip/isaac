@@ -77,3 +77,25 @@ export async function sendWhatsWebMessageApi(payload) {
   }
   return data;
 }
+
+export async function downloadWhatsWebContactsVcfApi({ onlyLegacy = true } = {}) {
+  const qs = onlyLegacy ? '?onlyLegacy=true' : '';
+  const res = await authFetch(`${BACKEND_URL}/api/superadmin/whatsapp/contacts/export-vcf${qs}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Falha ao exportar contatos em .VCF.');
+  }
+  const blob = await res.blob();
+  const countHeader = Number(res.headers.get('X-Contacts-Count') || 0);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = onlyLegacy
+    ? 'contatos-instancia-anterior-isaac.vcf'
+    : 'contatos-plataforma-isaac-completo.vcf';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return { count: countHeader, filename: a.download };
+}

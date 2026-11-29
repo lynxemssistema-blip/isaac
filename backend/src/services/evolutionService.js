@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { genAI, CHAT_MODEL, FALLBACK_CHAT_MODELS } from '../config/gemini.js';
 import { supabaseAdmin } from '../config/supabase.js';
-import { getEvolutionConfig } from '../config/evolutionConfig.js';
+import { getEvolutionConfig, hydrateEvolutionConfigFromDb } from '../config/evolutionConfig.js';
 import { invalidateCache } from '../utils/memoryCache.js';
 import { generateUnifiedText } from './aiProviderService.js';
 import { processChatMessageCore, ensureUserSession } from '../controllers/chatController.js';
@@ -1612,6 +1612,7 @@ export async function processEvolutionWebhookPayload(eventParam, body = {}) {
  * Consulta status ao vivo da instância na Evolution + últimos envios
  */
 export async function getEvolutionIntegrationStatus() {
+  await hydrateEvolutionConfigFromDb().catch(() => {});
   const cfg = getEvoConfig();
   const dbEnabled = await isEvolutionEnabledInDatabase();
   let connectionState = null;

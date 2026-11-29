@@ -18,6 +18,7 @@ import superadminWhatsappWebRoutes from './routes/superadminWhatsappWebRoutes.js
 import ebookStoreRoutes from './routes/ebookStoreRoutes.js';
 import { startEvolutionDailyScheduler } from './services/evolutionService.js';
 import { startEvolutionOutreachScheduler } from './services/evolutionOutreachService.js';
+import { hydrateEvolutionConfigFromDb, getEvolutionConfig } from './config/evolutionConfig.js';
 import { prewarmDemoVoice } from './controllers/voiceController.js';
 import { requireAdmin } from './middlewares/authMiddleware.js';
 import { apiGeneralLimiter, webhookLimiter } from './middlewares/rateLimiters.js';
@@ -244,11 +245,14 @@ process.on('uncaughtException', (err) => {
   console.error('🔥 [Uncaught Exception]:', err);
 });
 
-const server = app.listen(PORT, '0.0.0.0', () => {
+const server = app.listen(PORT, '0.0.0.0', async () => {
+  await hydrateEvolutionConfigFromDb({ force: true }).catch(() => {});
+  const activeEvo = getEvolutionConfig();
   console.log(`====================================================`);
   console.log(`🚀 [ISAAC API] Servidor ativo na porta ${PORT}`);
   console.log(`🧠 [RAG Memory] Pronto para gerenciar memórias com Supabase e Gemini`);
   console.log(`📡 [Health Check] Acesse http://localhost:${PORT}/health`);
+  console.log(`💬 [WhatsApp] Instância de exibição: ${activeEvo.instanceDisplayName}`);
   console.log(`🌐 [Modo] ${process.env.NODE_ENV || 'development'}`);
   console.log(`====================================================`);
   startEvolutionDailyScheduler();
