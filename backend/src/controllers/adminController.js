@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { supabaseAdmin } from '../config/supabase.js';
 import { genAI, CHAT_MODEL, FALLBACK_CHAT_MODELS } from '../config/gemini.js';
 import {
@@ -2443,6 +2444,41 @@ export async function deleteProjectMilestone(req, res) {
  * 51. Listar tarefas / atividades do projeto com joins
  * GET /api/admin/project/tasks
  */
+const TASK_COMMENT_CATEGORIES = new Set([
+  'atualizacao',
+  'decisao',
+  'duvida',
+  'bloqueio',
+  'referencia',
+]);
+
+function normalizeCommentCategory(cat) {
+  const clean = String(cat || 'atualizacao').trim().toLowerCase();
+  return TASK_COMMENT_CATEGORIES.has(clean) ? clean : 'atualizacao';
+}
+
+function extractTaskComments(rawChecklist) {
+  if (!Array.isArray(rawChecklist)) return [];
+  return rawChecklist
+    .filter((item) => item && typeof item === 'object' && item.kind === 'comment')
+    .sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
+}
+
+function extractNonCommentChecklist(rawChecklist) {
+  if (!Array.isArray(rawChecklist)) return [];
+  return rawChecklist.filter((item) => !(item && typeof item === 'object' && item.kind === 'comment'));
+}
+
+function formatTaskWithComments(task) {
+  if (!task || typeof task !== 'object') return task;
+  const comments = extractTaskComments(task.checklist);
+  return {
+    ...task,
+    comments,
+    comments_count: comments.length,
+  };
+}
+
 export async function getProjectTasks(req, res) {
   try {
     const { milestone_id, status } = req.query;
@@ -2466,7 +2502,7 @@ export async function getProjectTasks(req, res) {
 
     const { data, error } = await query;
     if (error) throw error;
-    res.status(200).json(data || []);
+    res.status(200).json((data || []).map(formatTaskWithComments));
   } catch (error) {
     console.error('❌ Erro ao listar atividades do projeto:', error);
     res.status(500).json({ error: 'Erro ao listar atividades: ' + error.message });
@@ -2562,7 +2598,13 @@ export async function updateProjectTask(req, res) {
     if (priority !== undefined) updateData.priority = priority;
     if (start_date !== undefined) updateData.start_date = start_date || null;
     if (due_date !== undefined) updateData.due_date = due_date || null;
-    if (checklist !== undefined && Array.isArray(checklist)) updateData.checklist = checklist;
+    if (checklist !== undefined && Array.isArray(checklist)) {
+      const existingComments = extractTaskComments(currentTask?.checklist);
+      updateData.checklist = [
+        ...extractNonCommentChecklist(checklist),
+        ...existingComments,
+      ];
+    }
 
     let isNewlyCompleted = false;
     if (status !== undefined) {
@@ -2617,7 +2659,7 @@ export async function updateProjectTask(req, res) {
       }
     }
 
-    res.status(200).json(updatedTask);
+    res.status(200).json(formatTaskWithComments(updatedTask));
   } catch (error) {
     console.error('❌ Erro ao atualizar atividade do projeto:', error);
     res.status(500).json({ error: 'Erro ao atualizar atividade: ' + error.message });
@@ -2641,6 +2683,199 @@ export async function deleteProjectTask(req, res) {
   } catch (error) {
     console.error('❌ Erro ao excluir atividade:', error);
     res.status(500).json({ error: 'Erro ao excluir atividade: ' + error.message });
+  }
+}
+
+/**
+ * 54B. Listar comentários estruturados da atividade
+ * GET /api/admin/project/tasks/:id/comments
+ */
+export async function getProjectTaskComments(req, res) {
+  try {
+    const { id } = req.params;
+    const { data: task, error } = await supabaseAdmin
+      .from('izaque_project_tasks')
+      .select('id, checklist')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!task) return res.status(404).json({ error: 'Atividade não encontrada.' });
+
+    const comments = extractTaskComments(task.checklist);
+    return res.status(200).json({ comments, comments_count: comments.length });
+  } catch (error) {
+    console.error('❌ Erro ao listar comentários da atividade:', error);
+    return res.status(500).json({ error: 'Erro ao listar comentários: ' + error.message });
+  }
+}
+
+/**
+ * 54C. Adicionar comentário estruturado à atividade (sem alterar Descrição do Escopo)
+ * POST /api/admin/project/tasks/:id/comments
+ */
+export async function createProjectTaskComment(req, res) {
+  try {
+    const { id } = req.params;
+    const { content, category = 'atualizacao', author_name } = req.body || {};
+    const cleanContent = String(content || '').trim();
+    if (!cleanContent) {
+      return res.status(400).json({ error: 'O texto do comentário é obrigatório.' });
+    }
+
+    const { data: task, error: fetchErr } = await supabaseAdmin
+      .from('izaque_project_tasks')
+      .select('id, checklist')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!task) return res.status(404).json({ error: 'Atividade não encontrada.' });
+
+    const nowIso = new Date().toISOString();
+    const authorNameClean =
+      String(author_name || req.user?.fullName || req.user?.email?.split('@')[0] || 'SuperAdmin').trim();
+
+    const newComment = {
+      id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      kind: 'comment',
+      category: normalizeCommentCategory(category),
+      content: cleanContent,
+      author_id: req.user?.id || null,
+      author_name: authorNameClean || 'SuperAdmin',
+      author_email: req.user?.email || null,
+      created_at: nowIso,
+      updated_at: null,
+    };
+
+    const existingComments = extractTaskComments(task.checklist);
+    const nonComments = extractNonCommentChecklist(task.checklist);
+    const nextChecklist = [...nonComments, ...existingComments, newComment];
+
+    const { error: updErr } = await supabaseAdmin
+      .from('izaque_project_tasks')
+      .update({
+        checklist: nextChecklist,
+        updated_at: nowIso,
+      })
+      .eq('id', id);
+
+    if (updErr) throw updErr;
+
+    const comments = extractTaskComments(nextChecklist);
+    return res.status(201).json({
+      comment: newComment,
+      comments,
+      comments_count: comments.length,
+    });
+  } catch (error) {
+    console.error('❌ Erro ao adicionar comentário na atividade:', error);
+    return res.status(500).json({ error: 'Erro ao adicionar comentário: ' + error.message });
+  }
+}
+
+/**
+ * 54D. Editar comentário estruturado da atividade
+ * PUT /api/admin/project/tasks/:id/comments/:commentId
+ */
+export async function updateProjectTaskComment(req, res) {
+  try {
+    const { id, commentId } = req.params;
+    const { content, category } = req.body || {};
+
+    const { data: task, error: fetchErr } = await supabaseAdmin
+      .from('izaque_project_tasks')
+      .select('id, checklist')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!task) return res.status(404).json({ error: 'Atividade não encontrada.' });
+
+    const comments = extractTaskComments(task.checklist);
+    const idx = comments.findIndex((c) => c.id === commentId);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Comentário não encontrado.' });
+    }
+
+    const cleanContent = content !== undefined ? String(content).trim() : comments[idx].content;
+    if (!cleanContent) {
+      return res.status(400).json({ error: 'O texto do comentário não pode ficar vazio.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    comments[idx] = {
+      ...comments[idx],
+      content: cleanContent,
+      category: category !== undefined ? normalizeCommentCategory(category) : comments[idx].category,
+      updated_at: nowIso,
+    };
+
+    const nextChecklist = [...extractNonCommentChecklist(task.checklist), ...comments];
+    const { error: updErr } = await supabaseAdmin
+      .from('izaque_project_tasks')
+      .update({
+        checklist: nextChecklist,
+        updated_at: nowIso,
+      })
+      .eq('id', id);
+
+    if (updErr) throw updErr;
+
+    return res.status(200).json({
+      comment: comments[idx],
+      comments,
+      comments_count: comments.length,
+    });
+  } catch (error) {
+    console.error('❌ Erro ao editar comentário da atividade:', error);
+    return res.status(500).json({ error: 'Erro ao editar comentário: ' + error.message });
+  }
+}
+
+/**
+ * 54E. Excluir comentário estruturado da atividade
+ * DELETE /api/admin/project/tasks/:id/comments/:commentId
+ */
+export async function deleteProjectTaskComment(req, res) {
+  try {
+    const { id, commentId } = req.params;
+
+    const { data: task, error: fetchErr } = await supabaseAdmin
+      .from('izaque_project_tasks')
+      .select('id, checklist')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!task) return res.status(404).json({ error: 'Atividade não encontrada.' });
+
+    const prevComments = extractTaskComments(task.checklist);
+    const remainingComments = prevComments.filter((c) => c.id !== commentId);
+    if (remainingComments.length === prevComments.length) {
+      return res.status(404).json({ error: 'Comentário não encontrado.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextChecklist = [...extractNonCommentChecklist(task.checklist), ...remainingComments];
+    const { error: updErr } = await supabaseAdmin
+      .from('izaque_project_tasks')
+      .update({
+        checklist: nextChecklist,
+        updated_at: nowIso,
+      })
+      .eq('id', id);
+
+    if (updErr) throw updErr;
+
+    return res.status(200).json({
+      success: true,
+      comments: remainingComments,
+      comments_count: remainingComments.length,
+    });
+  } catch (error) {
+    console.error('❌ Erro ao excluir comentário da atividade:', error);
+    return res.status(500).json({ error: 'Erro ao excluir comentário: ' + error.message });
   }
 }
 

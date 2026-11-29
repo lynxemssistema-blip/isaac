@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Calendar,
   CheckSquare,
@@ -51,6 +51,9 @@ import {
   createProjectTask,
   updateProjectTask,
   deleteProjectTask,
+  createProjectTaskComment,
+  updateProjectTaskComment,
+  deleteProjectTaskComment,
   triggerTaskReminder,
   runAutomatedRemindersCheck,
   fetchProjectNotificationsLog,
@@ -79,6 +82,71 @@ const PRIORITY_BADGES = {
   medium: { label: 'Média', bg: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800' },
   low: { label: 'Baixa', bg: 'bg-stone-100 dark:bg-slate-700/60 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-600' },
 };
+
+const TASK_COMMENT_CATEGORIES = {
+  atualizacao: {
+    id: 'atualizacao',
+    label: 'Atualização',
+    badgeCls: 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border-teal-200 dark:border-teal-800',
+    dotCls: 'bg-teal-600 dark:bg-teal-400',
+  },
+  decisao: {
+    id: 'decisao',
+    label: 'Decisão',
+    badgeCls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30',
+    dotCls: 'bg-emerald-600 dark:bg-emerald-400',
+  },
+  duvida: {
+    id: 'duvida',
+    label: 'Dúvida',
+    badgeCls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30',
+    dotCls: 'bg-amber-600 dark:bg-amber-400',
+  },
+  bloqueio: {
+    id: 'bloqueio',
+    label: 'Bloqueio',
+    badgeCls: 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30',
+    dotCls: 'bg-rose-600 dark:bg-rose-400',
+  },
+  referencia: {
+    id: 'referencia',
+    label: 'Referência',
+    badgeCls: 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-500/30',
+    dotCls: 'bg-indigo-600 dark:bg-indigo-400',
+  },
+};
+
+function getTaskCommentsList(task) {
+  if (!task) return [];
+  if (Array.isArray(task.comments)) return task.comments;
+  if (Array.isArray(task.checklist)) {
+    return task.checklist
+      .filter((item) => item && typeof item === 'object' && item.kind === 'comment')
+      .sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
+  }
+  return [];
+}
+
+function renderCommentWithClickableLinks(text) {
+  const urlRegex = /(https?:\/\/[^\s]+)/g;
+  return String(text || '')
+    .split(urlRegex)
+    .map((part, idx) =>
+      /^https?:\/\/[^\s]+$/.test(part) ? (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-teal-700 dark:text-teal-300 underline break-all hover:opacity-80"
+        >
+          {part}
+        </a>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+}
 
 const DISCUSSION_CATEGORIES = {
   adjustment: { label: 'Ajuste no ISAAC', color: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' },
@@ -173,6 +241,20 @@ export default function AdminProjectPlanning({ currentUser }) {
   const [editingTask, setEditingTask] = useState(null);
   const [viewingTaskId, setViewingTaskId] = useState(null);
 
+  // Comentários estruturados da Atividade
+  const [newCommentText, setNewCommentText] = useState('');
+  const [newCommentCategory, setNewCommentCategory] = useState('atualizacao');
+  const [savingComment, setSavingComment] = useState(false);
+  const [commentFilterCategory, setCommentFilterCategory] = useState('all');
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editingCommentText, setEditingCommentText] = useState('');
+  const [editingCommentCategory, setEditingCommentCategory] = useState('atualizacao');
+  const [updatingComment, setUpdatingComment] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState(null);
+  const commentSectionRef = useRef(null);
+  const commentInputRef = useRef(null);
+  const pendingFocusCommentRef = useRef(false);
+
   const [isMilestoneModalOpen, setIsMilestoneModalOpen] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState(null);
   const [isMilestonesManagerOpen, setIsMilestonesManagerOpen] = useState(false);
@@ -258,6 +340,105 @@ export default function AdminProjectPlanning({ currentUser }) {
     () => tasks.find((t) => t.id === viewingTaskId) || null,
     [tasks, viewingTaskId]
   );
+
+  useEffect(() => {
+    setNewCommentText('');
+    setNewCommentCategory('atualizacao');
+    setCommentFilterCategory('all');
+    setEditingCommentId(null);
+    setEditingCommentText('');
+    if (viewingTaskId && pendingFocusCommentRef.current) {
+      pendingFocusCommentRef.current = false;
+      setTimeout(() => {
+        commentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        commentInputRef.current?.focus();
+      }, 120);
+    }
+  }, [viewingTaskId]);
+
+  const openTaskDetailsWithComments = (taskId) => {
+    pendingFocusCommentRef.current = true;
+    setViewingTaskId(taskId);
+  };
+
+  const syncTaskCommentsInList = (taskId, nextComments, nextCount) => {
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId) return t;
+        const nonComments = Array.isArray(t.checklist)
+          ? t.checklist.filter((item) => !(item && typeof item === 'object' && item.kind === 'comment'))
+          : [];
+        return {
+          ...t,
+          checklist: [...nonComments, ...(nextComments || [])],
+          comments: nextComments || [],
+          comments_count: typeof nextCount === 'number' ? nextCount : (nextComments || []).length,
+        };
+      })
+    );
+  };
+
+  const handleAddTaskComment = async (e) => {
+    e?.preventDefault();
+    if (!viewingTask?.id || savingComment) return;
+    const clean = newCommentText.trim();
+    if (!clean) return;
+    setSavingComment(true);
+    try {
+      const res = await createProjectTaskComment(viewingTask.id, {
+        content: clean,
+        category: newCommentCategory,
+      });
+      syncTaskCommentsInList(viewingTask.id, res.comments, res.comments_count);
+      setNewCommentText('');
+      setCommentFilterCategory('all');
+      showToast('Comentário adicionado à atividade!');
+    } catch (err) {
+      showToast(err.message || 'Erro ao adicionar comentário.', true);
+    } finally {
+      setSavingComment(false);
+    }
+  };
+
+  const handleSaveEditedComment = async (commentId) => {
+    if (!viewingTask?.id || updatingComment) return;
+    const clean = editingCommentText.trim();
+    if (!clean) return;
+    setUpdatingComment(true);
+    try {
+      const res = await updateProjectTaskComment(viewingTask.id, commentId, {
+        content: clean,
+        category: editingCommentCategory,
+      });
+      syncTaskCommentsInList(viewingTask.id, res.comments, res.comments_count);
+      setEditingCommentId(null);
+      setEditingCommentText('');
+      showToast('Comentário atualizado!');
+    } catch (err) {
+      showToast(err.message || 'Erro ao editar comentário.', true);
+    } finally {
+      setUpdatingComment(false);
+    }
+  };
+
+  const handleDeleteTaskComment = async (commentId) => {
+    if (!viewingTask?.id || deletingCommentId) return;
+    if (!window.confirm('Excluir este comentário da atividade?')) return;
+    setDeletingCommentId(commentId);
+    try {
+      const res = await deleteProjectTaskComment(viewingTask.id, commentId);
+      syncTaskCommentsInList(viewingTask.id, res.comments, res.comments_count);
+      if (editingCommentId === commentId) {
+        setEditingCommentId(null);
+        setEditingCommentText('');
+      }
+      showToast('Comentário removido.');
+    } catch (err) {
+      showToast(err.message || 'Erro ao remover comentário.', true);
+    } finally {
+      setDeletingCommentId(null);
+    }
+  };
 
   useEffect(() => {
     if (!viewingTaskId) return undefined;
@@ -1186,6 +1367,30 @@ export default function AdminProjectPlanning({ currentUser }) {
                         </select>
 
                         <div className="flex items-center gap-1">
+                          {/* Abrir Comentários Estruturados */}
+                          {(() => {
+                            const cCount = getTaskCommentsList(task).length;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => openTaskDetailsWithComments(task.id)}
+                                title={
+                                  cCount > 0
+                                    ? `${cCount} comentário(s) — clique para visualizar ou adicionar`
+                                    : 'Adicionar comentário na atividade'
+                                }
+                                className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition flex items-center gap-1 cursor-pointer ${
+                                  cCount > 0
+                                    ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100'
+                                    : 'text-stone-500 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-stone-100 dark:hover:bg-slate-700'
+                                }`}
+                              >
+                                <MessageSquare className="w-3 h-3 shrink-0" />
+                                <span>{cCount > 0 ? cCount : '+'}</span>
+                              </button>
+                            );
+                          })()}
+
                           {/* Botão de Cobrar por E-mail */}
                           {task.member?.email && task.status !== 'completed' && (
                             <button
@@ -1437,7 +1642,23 @@ export default function AdminProjectPlanning({ currentUser }) {
                     className="hover:bg-stone-50/80 dark:hover:bg-slate-700/30 transition cursor-pointer"
                   >
                     <td className="py-3.5 px-4 font-medium text-stone-900 dark:text-stone-100 max-w-xs">
-                      <div className="truncate">{task.title}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate">{task.title}</span>
+                        {getTaskCommentsList(task).length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openTaskDetailsWithComments(task.id);
+                            }}
+                            title="Ver comentários desta atividade"
+                            className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <MessageSquare className="w-2.5 h-2.5" />
+                            <span>{getTaskCommentsList(task).length}</span>
+                          </button>
+                        )}
+                      </div>
                       {task.description && (
                         <div className="text-[11px] text-stone-400 truncate">{task.description}</div>
                       )}
@@ -2137,7 +2358,7 @@ export default function AdminProjectPlanning({ currentUser }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-2xl bg-white dark:bg-slate-800 rounded-3xl border border-stone-200 dark:border-slate-700 shadow-2xl p-5 sm:p-6 space-y-5 max-h-[92dvh] overflow-y-auto"
           >
             {/* Topo: Etapa, Prioridade, Status e Fechar */}
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100 dark:border-slate-700">
@@ -2185,7 +2406,7 @@ export default function AdminProjectPlanning({ currentUser }) {
 
               <div className="p-4 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200/70 dark:border-slate-700/70">
                 <span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1.5">
-                  Descrição
+                  Descrição do Escopo (Original)
                 </span>
                 <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 whitespace-pre-wrap leading-relaxed">
                   {viewingTask.description?.trim() || 'Sem descrição cadastrada.'}
@@ -2235,6 +2456,250 @@ export default function AdminProjectPlanning({ currentUser }) {
                 )}
               </div>
             </div>
+
+            {/* SEÇÃO ESTRUTURADA: COMENTÁRIOS & ATUALIZAÇÕES DA ATIVIDADE (INDEPENDENTE DA DESCRIÇÃO DO ESCOPO) */}
+            {(() => {
+              const allComments = getTaskCommentsList(viewingTask);
+              const filteredComments =
+                commentFilterCategory === 'all'
+                  ? allComments
+                  : allComments.filter((c) => c.category === commentFilterCategory);
+
+              return (
+                <div
+                  ref={commentSectionRef}
+                  className="p-4 rounded-2xl bg-stone-50/80 dark:bg-slate-900/50 border border-stone-200/80 dark:border-slate-700/80 space-y-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MessageSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                      <h4 className="text-xs sm:text-sm font-serif font-semibold text-stone-900 dark:text-stone-100">
+                        Comentários &amp; Atualizações da Atividade ({allComments.length})
+                      </h4>
+                    </div>
+                    <span className="text-[10px] text-stone-400 dark:text-stone-500">
+                      Preserva a Descrição do Escopo intacta
+                    </span>
+                  </div>
+
+                  {/* Filtro rápido por categoria */}
+                  {allComments.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCommentFilterCategory('all')}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border cursor-pointer transition ${
+                          commentFilterCategory === 'all'
+                            ? 'bg-teal-700 text-white border-teal-700'
+                            : 'bg-white dark:bg-slate-800 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-700 hover:bg-stone-100'
+                        }`}
+                      >
+                        Todos ({allComments.length})
+                      </button>
+                      {Object.values(TASK_COMMENT_CATEGORIES).map((cat) => {
+                        const countForCat = allComments.filter((c) => c.category === cat.id).length;
+                        if (countForCat === 0) return null;
+                        const active = commentFilterCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setCommentFilterCategory(cat.id)}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border cursor-pointer transition flex items-center gap-1.5 ${
+                              active
+                                ? 'bg-teal-700 text-white border-teal-700'
+                                : 'bg-white dark:bg-slate-800 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-700 hover:bg-stone-100'
+                            }`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : cat.dotCls}`} />
+                            <span>{cat.label} ({countForCat})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Lista cronológica estruturada */}
+                  {filteredComments.length === 0 ? (
+                    <div className="py-5 text-center rounded-2xl border border-dashed border-stone-200 dark:border-slate-700 bg-white/60 dark:bg-slate-800/40 text-[11px] text-stone-400">
+                      {allComments.length === 0
+                        ? 'Nenhum comentário registrado ainda. Adicione anotações, decisões ou dúvidas abaixo.'
+                        : 'Nenhum comentário nesta categoria.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                      {filteredComments.map((comment) => {
+                        const catMeta = TASK_COMMENT_CATEGORIES[comment.category] || TASK_COMMENT_CATEGORIES.atualizacao;
+                        const isEditingThis = editingCommentId === comment.id;
+                        const authorInitial = String(comment.author_name || 'S').trim().charAt(0).toUpperCase();
+                        const createdFmt = comment.created_at
+                          ? new Date(comment.created_at).toLocaleString('pt-BR', {
+                              timeZone: 'America/Sao_Paulo',
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '';
+
+                        return (
+                          <div
+                            key={comment.id}
+                            className="p-3 rounded-2xl bg-white dark:bg-slate-800 border border-stone-200/90 dark:border-slate-700 shadow-2xs space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="w-6 h-6 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                  {authorInitial}
+                                </div>
+                                <span className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                  {comment.author_name || 'SuperAdmin'}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${catMeta.badgeCls}`}>
+                                  {catMeta.label}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 text-[10px] text-stone-400">
+                                <span>{createdFmt}</span>
+                                {comment.updated_at && <span className="italic">(editado)</span>}
+                                {!isEditingThis && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingCommentId(comment.id);
+                                        setEditingCommentText(comment.content || '');
+                                        setEditingCommentCategory(comment.category || 'atualizacao');
+                                      }}
+                                      title="Editar comentário"
+                                      className="p-1 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-700 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={deletingCommentId === comment.id}
+                                      onClick={() => handleDeleteTaskComment(comment.id)}
+                                      title="Excluir comentário"
+                                      className="p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-stone-400 hover:text-rose-600 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {isEditingThis ? (
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-wrap gap-1">
+                                  {Object.values(TASK_COMMENT_CATEGORIES).map((cat) => (
+                                    <button
+                                      key={cat.id}
+                                      type="button"
+                                      onClick={() => setEditingCommentCategory(cat.id)}
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
+                                        editingCommentCategory === cat.id
+                                          ? 'bg-teal-700 text-white border-teal-700'
+                                          : 'bg-stone-50 dark:bg-slate-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-700'
+                                      }`}
+                                    >
+                                      {cat.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <textarea
+                                  rows={2}
+                                  value={editingCommentText}
+                                  onChange={(e) => setEditingCommentText(e.target.value)}
+                                  className="w-full px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-900 border border-stone-300 dark:border-slate-700 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-teal-600"
+                                />
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentId(null);
+                                      setEditingCommentText('');
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] text-stone-500 hover:bg-stone-100 dark:hover:bg-slate-700 cursor-pointer"
+                                  >
+                                    Cancelar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={updatingComment || !editingCommentText.trim()}
+                                    onClick={() => handleSaveEditedComment(comment.id)}
+                                    className="px-3 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {updatingComment ? 'Salvando...' : 'Salvar'}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-stone-700 dark:text-stone-200 whitespace-pre-wrap leading-relaxed pl-8">
+                                {renderCommentWithClickableLinks(comment.content)}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Formulário para adicionar novo comentário estruturado */}
+                  <form onSubmit={handleAddTaskComment} className="pt-2 border-t border-stone-200/70 dark:border-slate-700/70 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 mr-1">
+                        Tipo:
+                      </span>
+                      {Object.values(TASK_COMMENT_CATEGORIES).map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setNewCommentCategory(cat.id)}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border cursor-pointer transition flex items-center gap-1 ${
+                            newCommentCategory === cat.id
+                              ? 'bg-teal-700 text-white border-teal-700 shadow-2xs'
+                              : 'bg-white dark:bg-slate-800 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-slate-700 hover:bg-stone-100'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${newCommentCategory === cat.id ? 'bg-white' : cat.dotCls}`} />
+                          <span>{cat.label}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+                      <textarea
+                        ref={commentInputRef}
+                        rows={2}
+                        data-resize-key="project-task-comment-input"
+                        value={newCommentText}
+                        onChange={(e) => setNewCommentText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddTaskComment(e);
+                          }
+                        }}
+                        placeholder="Escreva um comentário, atualização, decisão ou dúvida (Ctrl+Enter envia)..."
+                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 text-xs text-stone-900 dark:text-stone-100 placeholder-stone-400 outline-none focus:border-teal-600"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingComment || !newCommentText.trim()}
+                        className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold shadow-xs transition flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{savingComment ? 'Salvando...' : 'Adicionar Comentário'}</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              );
+            })()}
 
             {/* Rodapé: Status rápido + Ações */}
             <div className="pt-3 border-t border-stone-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">

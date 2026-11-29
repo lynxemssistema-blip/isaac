@@ -56,6 +56,10 @@ import {
   createProjectTask,
   updateProjectTask,
   deleteProjectTask,
+  getProjectTaskComments,
+  createProjectTaskComment,
+  updateProjectTaskComment,
+  deleteProjectTaskComment,
   notifyTaskReminder,
   runProjectRemindersCheck,
   getProjectNotificationsLog,
@@ -169,6 +173,10 @@ router.get('/admin/project/tasks', getProjectTasks);
 router.post('/admin/project/tasks', createProjectTask);
 router.put('/admin/project/tasks/:id', updateProjectTask);
 router.delete('/admin/project/tasks/:id', deleteProjectTask);
+router.get('/admin/project/tasks/:id/comments', getProjectTaskComments);
+router.post('/admin/project/tasks/:id/comments', createProjectTaskComment);
+router.put('/admin/project/tasks/:id/comments/:commentId', updateProjectTaskComment);
+router.delete('/admin/project/tasks/:id/comments/:commentId', deleteProjectTaskComment);
 
 router.post('/admin/project/tasks/:id/notify', notifyTaskReminder);
 router.post('/admin/project/check-reminders', runProjectRemindersCheck);
