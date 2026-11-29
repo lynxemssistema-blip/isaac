@@ -184,19 +184,18 @@ export async function getAdminAgents(req, res) {
 export async function updateAdminAgent(req, res) {
   try {
     const { id } = req.params;
-    const { system_prompt, temperature, name, is_active, starter_questions } = req.body;
+    const { system_prompt, temperature, name, type, is_active, starter_questions } = req.body || {};
 
     const updatePayload = {
-      system_prompt,
-      temperature,
-      name,
-      is_active,
       updated_at: new Date().toISOString(),
     };
 
-    if (starter_questions !== undefined) {
-      updatePayload.starter_questions = starter_questions;
-    }
+    if (system_prompt !== undefined) updatePayload.system_prompt = String(system_prompt).trim();
+    if (temperature !== undefined) updatePayload.temperature = Number(temperature);
+    if (name !== undefined && String(name).trim()) updatePayload.name = String(name).trim();
+    if (type !== undefined && String(type).trim()) updatePayload.type = String(type).trim().toLowerCase();
+    if (is_active !== undefined) updatePayload.is_active = Boolean(is_active);
+    if (starter_questions !== undefined) updatePayload.starter_questions = starter_questions;
 
     const { data, error } = await supabaseAdmin
       .from('izaque_agents')
