@@ -3,6 +3,35 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { getCached, setCached, getOrFetchCached, invalidateCachePrefix } from '../utils/memoryCache.js';
 
 const AUTH_CACHE_TTL_MS = 45_000; // 45s para evitar chamadas repetidas ao Supabase Auth a cada request
+const LAST_ACCESS_TOUCH_INTERVAL_MS = 5 * 60 * 1000; // 5 min throttle por usuário
+const lastAccessTouchMap = new Map();
+
+async function touchUserLastAccess(userId) {
+  if (!userId) return;
+  const now = Date.now();
+  const prev = lastAccessTouchMap.get(userId) || 0;
+  if (now - prev < LAST_ACCESS_TOUCH_INTERVAL_MS) return;
+  lastAccessTouchMap.set(userId, now);
+  try {
+    const { data: prof } = await supabaseAdmin
+      .from('izaque_profiles')
+      .select('preferences')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!prof) return;
+    const prevPrefs = prof.preferences && typeof prof.preferences === 'object' ? prof.preferences : {};
+    const nextPrefs = {
+      ...prevPrefs,
+      last_app_access_at: new Date(now).toISOString(),
+    };
+    await supabaseAdmin
+      .from('izaque_profiles')
+      .update({ preferences: nextPrefs })
+      .eq('id', userId);
+  } catch {
+    // Nunca interrompe autenticação
+  }
+}
 
 /**
  * Extrai o token JWT do header Authorization: Bearer <token>
@@ -44,6 +73,7 @@ export async function verifySupabaseJwt(token) {
       }
 
       const authUser = authData.user;
+      void touchUserLastAccess(authUser.id);
       const { data: profile } = await supabaseAdmin
         .from('izaque_profiles')
         .select('id, email, full_name, role, is_active')

@@ -51,6 +51,7 @@ import {
 import {
   fetchAdminMetrics,
   fetchAdminUsers,
+  syncAdminUsersAvatarsApi,
   updateRole,
   fetchAdminMemories,
   fetchAdminAgents,
@@ -82,6 +83,43 @@ import SuperAdminAuditLogs from './SuperAdminAuditLogs';
 import { sendAdminAuditTelemetry } from '../services/adminAuditApi';
 import { formatBrazilDate, formatBrazilDateTime } from '../utils/dateTimeBrazil';
 
+function getAdminAvatarInitials(name = '') {
+  const parts = String(name || '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return (parts[0] || 'U').slice(0, 2).toUpperCase();
+}
+
+function AdminUserAvatar({ src, name }) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  if (!src || imgError) {
+    return (
+      <div className="w-10 h-10 rounded-full bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-stone-200 font-bold text-xs flex items-center justify-center shrink-0 border border-stone-300/70 dark:border-slate-600/70 select-none">
+        {getAdminAvatarInitials(name)}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={name || 'Usuário'}
+      onError={() => setImgError(true)}
+      className="w-10 h-10 rounded-full object-cover shrink-0 bg-stone-200 dark:bg-slate-700 border border-stone-200 dark:border-slate-700"
+    />
+  );
+}
+
 export default function AdminDashboard({ currentUser }) {
   const isSuperAdmin = currentUser?.role === 'master' || currentUser?.email === 'edsonmanoel2012@gmail.com';
   const [activeTab, setActiveTab] = useState('users'); // 'users' | 'feedbacks' | 'memories' | 'agents' | 'help' | 'broadcast'
@@ -98,6 +136,7 @@ export default function AdminDashboard({ currentUser }) {
   // Filtros e busca
   const [userSearch, setUserSearch] = useState('');
   const [userSourceFilter, setUserSourceFilter] = useState('all'); // 'all' | 'app' | 'whatsapp_active' | 'inscricao'
+  const [syncingAvatars, setSyncingAvatars] = useState(false);
   const [copiedInscricaoLink, setCopiedInscricaoLink] = useState(false);
   const [editingInscription, setEditingInscription] = useState(null);
   const [savingInscription, setSavingInscription] = useState(false);
@@ -247,6 +286,23 @@ export default function AdminDashboard({ currentUser }) {
       loadAllData();
     } catch (err) {
       alert('Erro ao alterar role: ' + err.message);
+    }
+  };
+
+  const handleSyncUsersAvatars = async () => {
+    if (syncingAvatars) return;
+    setSyncingAvatars(true);
+    try {
+      const res = await syncAdminUsersAvatarsApi();
+      setFeedbackMsg(
+        `Sincronização de fotos concluída: ${res.updated || 0} foto(s) salva(s) da Evolution de ${res.checked || 0} contato(s) verificado(s).`
+      );
+      setTimeout(() => setFeedbackMsg(''), 5000);
+      await loadAllData();
+    } catch (err) {
+      alert('Erro ao sincronizar fotos via Evolution: ' + err.message);
+    } finally {
+      setSyncingAvatars(false);
     }
   };
 
@@ -1110,6 +1166,16 @@ export default function AdminDashboard({ currentUser }) {
                 >
                   Fichas /inscricao ({inscriptionsTotal})
                 </button>
+                <button
+                  type="button"
+                  disabled={syncingAvatars}
+                  onClick={handleSyncUsersAvatars}
+                  title="Buscar fotos de perfil na Evolution API para contatos sem foto e salvar no cadastro"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 border border-teal-300/80 dark:border-teal-700/70 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {syncingAvatars ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+                  <span>{syncingAvatars ? 'Sincronizando Fotos...' : 'Sincronizar Fotos'}</span>
+                </button>
               </div>
             </div>
 
@@ -1121,7 +1187,9 @@ export default function AdminDashboard({ currentUser }) {
                     <th className="p-4">Papel / Origem</th>
                     <th className="p-4">Função WhatsApp</th>
                     <th className="p-4">Status</th>
-                    <th className="p-4">Data de Cadastro</th>
+                    <th className="p-4 whitespace-nowrap">Última Interação ISAAC</th>
+                    <th className="p-4 whitespace-nowrap">Último Acesso App</th>
+                    <th className="p-4 whitespace-nowrap">Data de Cadastro</th>
                     <th className="p-4 text-right">Ações</th>
                   </tr>
                 </thead>
@@ -1134,37 +1202,42 @@ export default function AdminDashboard({ currentUser }) {
                     return (
                       <tr key={`${isInscription ? 'insc' : 'app'}_${u.id}`} className="hover:bg-stone-50/70 dark:hover:bg-slate-750 transition">
                         <td className="p-4">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-serif font-medium text-stone-900 dark:text-stone-100 text-sm">
-                              {u.full_name || 'Sem nome'}
-                            </span>
-                            {isInscription ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-                                Ficha /inscricao
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60">
-                                Conta do App
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-stone-400">
-                            {u.email || 'Sem e-mail (contato por celular)'}
-                          </div>
-                          {(u.phone || u.city || u.occupation || u.main_goal || u.notes) && (
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-stone-500 dark:text-stone-400">
-                              {u.phone && <span>📱 {u.phone}</span>}
-                              {u.city && (
-                                <span>
-                                  📍 {u.city}
-                                  {u.state ? `/${u.state}` : ''}
+                          <div className="flex items-start gap-3">
+                            <AdminUserAvatar src={u.avatar_url} name={u.full_name || u.email} />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-serif font-medium text-stone-900 dark:text-stone-100 text-sm">
+                                  {u.full_name || 'Sem nome'}
                                 </span>
+                                {isInscription ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                                    Ficha /inscricao
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60">
+                                    Conta do App
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-stone-400">
+                                {u.email || 'Sem e-mail (contato por celular)'}
+                              </div>
+                              {(u.phone || u.city || u.occupation || u.main_goal || u.notes) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-stone-500 dark:text-stone-400">
+                                  {u.phone && <span>📱 {u.phone}</span>}
+                                  {u.city && (
+                                    <span>
+                                      📍 {u.city}
+                                      {u.state ? `/${u.state}` : ''}
+                                    </span>
+                                  )}
+                                  {u.occupation && <span>💼 {u.occupation}</span>}
+                                  {u.main_goal && <span>🎯 {u.main_goal}</span>}
+                                  {u.notes && <span>📝 {u.notes}</span>}
+                                </div>
                               )}
-                              {u.occupation && <span>💼 {u.occupation}</span>}
-                              {u.main_goal && <span>🎯 {u.main_goal}</span>}
-                              {u.notes && <span>📝 {u.notes}</span>}
                             </div>
-                          )}
+                          </div>
                         </td>
 
                         <td className="p-4">
@@ -1245,7 +1318,44 @@ export default function AdminDashboard({ currentUser }) {
                           </span>
                         </td>
 
-                        <td className="p-4 text-stone-400">
+                        {/* ÚLTIMA INTERAÇÃO COM O MENTOR ISAAC */}
+                        <td className="p-4 whitespace-nowrap">
+                          {u.last_isaac_interaction_at ? (
+                            <div className="space-y-0.5">
+                              <div className="text-xs font-medium text-stone-800 dark:text-stone-200">
+                                {formatBrazilDateTime(u.last_isaac_interaction_at)}
+                              </div>
+                              {u.last_isaac_interaction_channel && (
+                                <span
+                                  className={`inline-block px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                                    u.last_isaac_interaction_channel === 'WhatsApp'
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                  }`}
+                                >
+                                  via {u.last_isaac_interaction_channel}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-stone-400 italic">Sem interações</span>
+                          )}
+                        </td>
+
+                        {/* ÚLTIMO ACESSO AO APP */}
+                        <td className="p-4 whitespace-nowrap">
+                          {isInscription ? (
+                            <span className="text-[11px] text-stone-400 italic">Ficha sem login</span>
+                          ) : u.last_app_access_at ? (
+                            <span className="text-xs font-medium text-stone-800 dark:text-stone-200">
+                              {formatBrazilDateTime(u.last_app_access_at)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-stone-400 italic">Nunca acessou</span>
+                          )}
+                        </td>
+
+                        <td className="p-4 whitespace-nowrap text-stone-400">
                           {formatBrazilDate(u.created_at)}
                         </td>
 
