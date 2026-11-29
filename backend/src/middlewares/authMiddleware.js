@@ -46,7 +46,7 @@ export async function verifySupabaseJwt(token) {
       const authUser = authData.user;
       const { data: profile } = await supabaseAdmin
         .from('izaque_profiles')
-        .select('id, email, role, is_active')
+        .select('id, email, full_name, role, is_active')
         .eq('id', authUser.id)
         .maybeSingle();
 
@@ -56,6 +56,7 @@ export async function verifySupabaseJwt(token) {
       return {
         id: authUser.id,
         email: authUser.email || profile?.email || '',
+        fullName: profile?.full_name || authUser.user_metadata?.full_name || '',
         role: profile?.role || (isFallbackMaster ? 'master' : 'user'),
         isActive: profile ? profile.is_active !== false : true,
       };

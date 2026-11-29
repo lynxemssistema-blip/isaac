@@ -46,6 +46,7 @@ import {
   Menu,
   ChevronDown,
   MessageCircle,
+  Lock,
 } from 'lucide-react';
 import {
   fetchAdminMetrics,
@@ -77,6 +78,8 @@ import AdminSystemSettings from './AdminSystemSettings';
 import AdminPdfCampaigns from './AdminPdfCampaigns';
 import AdminAsaasPanel from './AdminAsaasPanel';
 import AdminEvolutionContacts from './AdminEvolutionContacts';
+import SuperAdminAuditLogs from './SuperAdminAuditLogs';
+import { sendAdminAuditTelemetry } from '../services/adminAuditApi';
 import { formatBrazilDate, formatBrazilDateTime } from '../utils/dateTimeBrazil';
 
 export default function AdminDashboard({ currentUser }) {
@@ -622,6 +625,12 @@ export default function AdminDashboard({ currentUser }) {
                 icon: SlidersHorizontal,
                 tone: 'amber',
               },
+              {
+                id: 'audit_logs',
+                label: 'Auditoria de Admins',
+                icon: Lock,
+                tone: 'rose',
+              },
             ]
           : []),
         {
@@ -650,6 +659,18 @@ export default function AdminDashboard({ currentUser }) {
 
   const allMenuItems = adminMenuSections.flatMap((s) => s.items);
   const activeMenuItem = allMenuItems.find((i) => i.id === activeTab) || allMenuItems[0];
+
+  useEffect(() => {
+    const label = activeMenuItem?.label || activeTab;
+    sendAdminAuditTelemetry({
+      screenModule: label,
+      screenName: label,
+      actionType: 'NAVIGATION',
+      actionSummary: `Abriu a aba "${label}" no Painel Administrativo`,
+      routePath: `/admin#${activeTab}`,
+      metadata: { activeTab },
+    });
+  }, [activeTab]);
 
   const handleSelectMenuTab = (tabId) => {
     const targetItem = allMenuItems.find((i) => i.id === tabId);
@@ -1753,6 +1774,11 @@ export default function AdminDashboard({ currentUser }) {
         {/* ABA 14: LINKS DE CADASTRO DIRETO & ENVIO AUTOMÁTICO DE PDFS */}
         {activeTab === 'pdf_campaigns' && (
           <AdminPdfCampaigns currentUser={currentUser} />
+        )}
+
+        {/* ABA 16: COFRE DE AUDITORIA FORENSE DE ADMINISTRADORES (EXCLUSIVO SUPERADMIN) */}
+        {activeTab === 'audit_logs' && isSuperAdmin && (
+          <SuperAdminAuditLogs currentUser={currentUser} />
         )}
           </div>
         </div>

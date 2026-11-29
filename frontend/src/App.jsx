@@ -10,6 +10,12 @@ import { AlertTriangle, LifeBuoy, Loader2 } from 'lucide-react';
 import { applyAppTheme, getCurrentTheme, MULTI_THEME_ENABLED, LOCKED_ACTIVE_THEME_ID } from './services/themeService';
 import { fetchSystemSettings, acceptTermsOfUseApi } from './services/adminApi';
 import { humanVoiceService } from './services/voiceService';
+import { sendAdminAuditTelemetry } from './services/adminAuditApi';
+import {
+  initGlobalTextareaResizePersistence,
+  setTextareaPersistenceContext,
+  hydrateTextareaSizesFromProfile,
+} from './services/textareaResizePersistence';
 
 // Proteção anti-404 de chunks em novos deploys (recarrega silenciosamente 1x se o hash do arquivo mudou)
 if (typeof window !== 'undefined') {
@@ -218,6 +224,12 @@ export default function App() {
 
       if (data) {
         setProfile(data);
+        setTextareaPersistenceContext({
+          userId: currentUser.id,
+          profile: data,
+          onProfileUpdated: (nextProf) => setProfile(nextProf),
+        });
+        hydrateTextareaSizesFromProfile(currentUser.id, data.preferences);
         const isEdsonOrMaster =
           String(data.email || currentUser.email || '').toLowerCase() === 'edsonmanoel2012@gmail.com' ||
           data.role === 'master';
@@ -279,6 +291,52 @@ export default function App() {
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
+
+  useEffect(() => {
+    initGlobalTextareaResizePersistence();
+  }, []);
+
+  useEffect(() => {
+    const isAdminActor = profile?.role === 'admin' || profile?.role === 'master';
+    if (!user || !isAdminActor) return;
+    const screenMap = {
+      landing: 'Tela Inicial (Landing Page)',
+      chat: 'Espaço de Reflexão (Chat)',
+      incomodo: 'Laboratório do Incômodo Criativo',
+      admin: 'Painel Administrativo (/admin)',
+    };
+    const screenName = screenMap[activeTab] || activeTab;
+    sendAdminAuditTelemetry({
+      screenModule: screenName,
+      screenName,
+      actionType: 'NAVIGATION',
+      actionSummary: `Navegou para "${screenName}" no App`,
+      routePath: activeTab === 'admin' ? '/admin' : `/#${activeTab}`,
+      metadata: { activeTab },
+    });
+  }, [activeTab, user?.id, profile?.role]);
+
+  useEffect(() => {
+    const isAdminActor = profile?.role === 'admin' || profile?.role === 'master';
+    if (!user || !isAdminActor) return;
+    const modalName = isProfileOpen
+      ? 'Meu Perfil'
+      : isSettingsOpen
+        ? 'Ajustes & Preferências'
+        : isWhatsappPlanOpen
+          ? 'Planos & WhatsApp'
+          : isFeedbackOpen
+            ? 'Chamados & Suporte'
+            : '';
+    if (!modalName) return;
+    sendAdminAuditTelemetry({
+      screenModule: modalName,
+      screenName: modalName,
+      actionType: 'NAVIGATION',
+      actionSummary: `Abriu a janela "${modalName}" no App`,
+      routePath: typeof window !== 'undefined' ? window.location.pathname : '/',
+    });
+  }, [isProfileOpen, isSettingsOpen, isWhatsappPlanOpen, isFeedbackOpen, user?.id, profile?.role]);
 
   const directSignupRef = useRef(directSignupRoute);
   useEffect(() => {

@@ -45,7 +45,8 @@ DECLARE
     'izaque_whatsapp_followups',
     'izaque_whatsapp_webhook_events',
     'izaque_whatsapp_contacts',
-    'izaque_whatsapp_outreach_campaigns'
+    'izaque_whatsapp_outreach_campaigns',
+    'izaque_admin_audit_logs'
   ];
 BEGIN
   FOREACH tbl IN ARRAY rls_tables LOOP

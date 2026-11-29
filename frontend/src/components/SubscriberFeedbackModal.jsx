@@ -189,10 +189,11 @@ export default function SubscriberFeedbackModal({ isOpen, onClose, user, profile
               <textarea
                 required
                 rows={4}
+                data-resize-key="feedback-modal-message"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Escreva com calma tudo o que gostaria de compartilhar com a equipe..."
-                className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 focus:border-teal-700 text-xs text-stone-800 dark:text-stone-100 placeholder-stone-400 outline-none transition resize-none leading-relaxed"
+                className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 focus:border-teal-700 text-xs text-stone-800 dark:text-stone-100 placeholder-stone-400 outline-none transition resize-y leading-relaxed"
               />
             </div>
 

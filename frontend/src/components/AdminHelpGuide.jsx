@@ -23,7 +23,10 @@ import {
   Flame,
   Monitor,
   AlertTriangle,
+  GitBranch,
+  Network,
 } from 'lucide-react';
+import { UserLevelFlowcharts, UsageTipsMindMaps } from './ManualVisualMaps';
 
 function ScreenBlueprint({ route, title, subtitle, zones = [], notes = [] }) {
   return (
@@ -146,6 +149,29 @@ function InfoBox({ tone = 'emerald', title, children }) {
 }
 
 const SECTION_META = [
+  // PARTE VISUAL — FLUXOGRAMAS & MAPAS MENTAIS (V1 - V2)
+  {
+    id: 'v1-flowcharts',
+    group: 'visual',
+    code: 'V1',
+    title: 'Fluxogramas de Processo por Nível de Usuário',
+    subtitle: 'Fluxo visual ponta a ponta dos 3 perfis: Usuário Final (user), Administrador (admin) e Superadmin Master (master)',
+    icon: GitBranch,
+    iconBg: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300',
+    indexColor: 'text-emerald-700 dark:text-emerald-400',
+    keywords: 'fluxograma processo fluxo usuario final administrador superadmin master etapas decisoes',
+  },
+  {
+    id: 'v2-mindmaps',
+    group: 'visual',
+    code: 'V2',
+    title: 'Mapas Mentais de Dicas de Uso',
+    subtitle: 'Mapas mentais práticos por perfil com atalhos de produtividade, anti-ban, IA híbrida, ergonomia e boas práticas',
+    icon: Network,
+    iconBg: 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300',
+    indexColor: 'text-amber-700 dark:text-amber-400',
+    keywords: 'mapa mental dicas boas praticas produtividade atalhos ergonomia anti-ban auditoria superadmin',
+  },
   // PARTE I — MANUAL DO USUÁRIO FINAL (U1 - U5)
   {
     id: 'u1-access',
@@ -348,6 +374,7 @@ export default function AdminHelpGuide() {
     });
   }, [pillarFilter, searchQuery]);
 
+  const visualIndex = visibleSections.filter((s) => s.group === 'visual');
   const userIndex = visibleSections.filter((s) => s.group === 'user');
   const adminIndex = visibleSections.filter((s) => s.group === 'admin');
   const isVisible = (id) => visibleSections.some((s) => s.id === id);
@@ -433,6 +460,7 @@ export default function AdminHelpGuide() {
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { id: 'all', label: `Manual Completo (${SECTION_META.length})` },
+              { id: 'visual', label: 'Fluxogramas & Mapas Mentais (2)' },
               { id: 'user', label: 'Manual do Usuário Final (5)' },
               { id: 'admin', label: 'Manual do Administrador (9)' },
             ].map((tab) => (
@@ -481,6 +509,45 @@ export default function AdminHelpGuide() {
       </div>
 
       {/* ÍNDICES RÁPIDOS SEPARADOS POR PÚBLICO */}
+      {visualIndex.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 px-1">
+            <span className="px-2.5 py-0.5 rounded-full bg-teal-700 text-white text-[10px] font-bold uppercase tracking-wider">
+              Visão Geral Visual — Fluxogramas &amp; Mapas Mentais
+            </span>
+            <span className="text-xs text-stone-500 dark:text-slate-400">
+              Fluxos de processo por papel (user / admin / master) e mapas mentais de dicas rápidas
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {visualIndex.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setOpenSections((prev) => ({ ...prev, [item.id]: true }));
+                    document.getElementById(`section-${item.id}`)?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="p-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-left hover:border-emerald-500 transition shadow-xs flex items-center gap-3 cursor-pointer"
+                >
+                  <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${item.iconBg}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono font-bold text-stone-400">{item.code}</div>
+                    <div className="text-xs font-serif font-semibold text-stone-800 dark:text-stone-100 truncate">
+                      {item.title}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {userIndex.length > 0 && (
         <div className="space-y-2.5">
           <div className="flex items-center gap-2 px-1">
@@ -559,6 +626,30 @@ export default function AdminHelpGuide() {
         <div className="p-8 rounded-3xl bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-center text-xs text-stone-500 dark:text-slate-400">
           Nenhum módulo encontrado para &ldquo;{searchQuery}&rdquo;. Limpe a busca para visualizar todo o manual.
         </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* VISÃO GERAL VISUAL — FLUXOGRAMAS & MAPAS MENTAIS (V1 - V2)          */}
+      {/* =================================================================== */}
+
+      {renderSectionWrapper(
+        sectionMap['v1-flowcharts'],
+        <>
+          <p>
+            Selecione o nível de usuário abaixo para visualizar o <strong>fluxograma operacional completo</strong> — da entrada no sistema às decisões e integrações de cada perfil.
+          </p>
+          <UserLevelFlowcharts />
+        </>
+      )}
+
+      {renderSectionWrapper(
+        sectionMap['v2-mindmaps'],
+        <>
+          <p>
+            Explore os <strong>mapas mentais interativos</strong> divididos por perfil para aplicar rapidamente as melhores práticas, atalhos de produtividade e regras de proteção da Plataforma ISAAC.
+          </p>
+          <UsageTipsMindMaps />
+        </>
       )}
 
       {/* =================================================================== */}
@@ -879,12 +970,12 @@ export default function AdminHelpGuide() {
               {
                 param: 'Papel: admin',
                 values: 'Gerente / Equipe',
-                effect: 'Acessa /admin para acompanhar usuários, memórias, agentes e campanhas operacionais.',
+                effect: 'Acessa /admin para acompanhar usuários, memórias, agentes e campanhas operacionais. Todas as telas acessadas e edições são registradas no Cofre de Auditoria do Superadmin.',
               },
               {
                 param: 'Papel: master (Superadmin)',
                 values: 'edsonmanoel2012@gmail.com',
-                effect: 'Controle irrevogável sobre Parâmetros Avançados, WhatsWeb (/whatsapp), eBooks (/ebooks), Grupos, Asaas e papéis de admin.',
+                effect: 'Controle irrevogável sobre Parâmetros Avançados, WhatsWeb (/whatsapp), eBooks (/ebooks), Grupos, Asaas, papéis de admin e o Cofre Auditoria de Admins (protegido por senha).',
               },
             ]}
           />
@@ -1224,6 +1315,7 @@ export default function AdminHelpGuide() {
               <ul className="list-disc pl-4 text-xs text-rose-900 dark:text-rose-200 space-y-1">
                 <li><strong>NUNCA</strong> reiniciar, editar ou alterar o serviço <code>supabaseisaac</code> na Easypanel.</li>
                 <li>Deploys web afetam exclusivamente o serviço <code>issac</code> no projeto <code>izaque</code>.</li>
+                <li>Cofre <strong>Auditoria de Admins</strong> (exclusivo Master): trancado por senha criptografada (<code>scrypt</code>), registra telas, funções e diff campo a campo (Antes → Depois).</li>
                 <li>Nunca excluir a conta Superadmin <code>edsonmanoel2012@gmail.com</code> nem commitar arquivos <code>.env*</code> ou a pasta de modelos criativos.</li>
               </ul>
             </div>

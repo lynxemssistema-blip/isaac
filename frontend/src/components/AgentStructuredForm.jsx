@@ -224,15 +224,21 @@ function AutoGrowTextarea({
   placeholder = '',
   required = false,
   className = '',
+  resizeKey = '',
 }) {
   const ref = useRef(null);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const userResized = Number(el.dataset?.userResizedHeight || 0);
+    if (userResized >= 56 && !expandedOverride) {
+      el.style.height = `${userResized}px`;
+      return;
+    }
     el.style.height = 'auto';
     const minPx = expandedOverride ? 190 : minRows * 22 + 18;
-    el.style.height = `${Math.max(el.scrollHeight, minPx)}px`;
+    el.style.height = `${Math.max(el.scrollHeight, minPx, userResized)}px`;
   }, [value, expandedOverride, minRows]);
 
   return (
@@ -241,10 +247,11 @@ function AutoGrowTextarea({
       rows={minRows}
       required={required}
       maxLength={maxLength}
+      data-resize-key={resizeKey || undefined}
       value={value}
       onChange={onChange}
       placeholder={placeholder}
-      className={`w-full p-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-300 dark:border-slate-700 text-xs sm:text-sm text-stone-900 dark:text-stone-100 leading-relaxed outline-none focus:border-emerald-500 resize-none overflow-hidden transition-colors ${className}`}
+      className={`w-full p-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-300 dark:border-slate-700 text-xs sm:text-sm text-stone-900 dark:text-stone-100 leading-relaxed outline-none focus:border-emerald-500 resize-y overflow-y-auto transition-colors ${className}`}
     />
   );
 }
@@ -765,6 +772,7 @@ export default function AgentStructuredForm({
             required
             minRows={4}
             maxLength={4000}
+            resizeKey="agent-form:prompt"
             expandedOverride={promptExpanded}
             value={form.system_prompt}
             onChange={(e) => setForm((prev) => ({ ...prev, system_prompt: e.target.value }))}
@@ -944,6 +952,7 @@ export default function AgentStructuredForm({
                       <AutoGrowTextarea
                         minRows={2}
                         maxLength={1000}
+                        resizeKey="agent-form:knowledge-text-edit"
                         value={item.text}
                         onChange={(e) =>
                           setForm((prev) => ({
@@ -1000,6 +1009,7 @@ export default function AgentStructuredForm({
                     <AutoGrowTextarea
                       minRows={2}
                       maxLength={1000}
+                      resizeKey="agent-form:knowledge-text-draft"
                       expandedOverride={textDraftExpanded}
                       value={textDraft}
                       onChange={(e) => setTextDraft(e.target.value)}
@@ -1108,6 +1118,7 @@ export default function AgentStructuredForm({
                       <AutoGrowTextarea
                         minRows={2}
                         maxLength={200}
+                        resizeKey="agent-form:question-edit"
                         value={q.text}
                         onChange={(e) =>
                           setForm((prev) => ({
@@ -1149,6 +1160,7 @@ export default function AgentStructuredForm({
                     <AutoGrowTextarea
                       minRows={2}
                       maxLength={200}
+                      resizeKey="agent-form:question-draft"
                       value={questionDraft}
                       onChange={(e) => setQuestionDraft(e.target.value)}
                       placeholder="Digite a pergunta-chave de condução..."
@@ -1355,6 +1367,7 @@ export default function AgentStructuredForm({
                       <AutoGrowTextarea
                         minRows={2}
                         maxLength={200}
+                        resizeKey="agent-form:restriction-edit"
                         value={cmd.text}
                         onChange={(e) =>
                           setForm((prev) => ({
@@ -1401,6 +1414,7 @@ export default function AgentStructuredForm({
                     <AutoGrowTextarea
                       minRows={2}
                       maxLength={200}
+                      resizeKey="agent-form:restriction-draft"
                       value={restrictionDraft}
                       onChange={(e) => setRestrictionDraft(e.target.value)}
                       placeholder="Ex: Nunca diagnostique transtornos clínicos nem prescreva medicamentos..."
