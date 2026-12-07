@@ -275,11 +275,31 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
       }).catch(() => {});
     }
 
+    const resetActiveVoicePlayback = () => {
+      downloadedAudioMapRef.current.clear();
+      try {
+        if (audioElementRef.current && !audioElementRef.current.paused) {
+          audioElementRef.current.pause();
+        }
+      } catch {}
+      humanVoiceService.stop();
+      setActiveVoiceMessageId(null);
+      setLoadingVoiceId(null);
+    };
+
     const handleSettingsUpdated = (e) => {
       if (e.detail) setSystemSettings(e.detail);
+      resetActiveVoicePlayback();
+    };
+    const handleUserVoiceChanged = () => {
+      resetActiveVoicePlayback();
     };
     window.addEventListener('system-settings-updated', handleSettingsUpdated);
-    return () => window.removeEventListener('system-settings-updated', handleSettingsUpdated);
+    window.addEventListener('isaac-voice-settings-changed', handleUserVoiceChanged);
+    return () => {
+      window.removeEventListener('system-settings-updated', handleSettingsUpdated);
+      window.removeEventListener('isaac-voice-settings-changed', handleUserVoiceChanged);
+    };
   }, [propSystemSettings]);
 
   const isSuperAdmin =
@@ -873,14 +893,8 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
 
     try {
       if (!isDocked) setIsSessionsDrawerOpen(false);
-
-      if (guided.agent_slug && activeAgents.length > 0) {
-        const targetAgent = activeAgents.find((a) => a.slug === guided.agent_slug);
-        if (targetAgent) {
-          setSelectedAgentId(targetAgent.id);
-          setGuideName(targetAgent.name);
-        }
-      }
+      // ISAAC atua sempre como único contato direto e orquestrador central da plataforma
+      setSelectedAgentId('auto');
 
       let newSessionId = null;
       if (user?.id) {
@@ -1451,7 +1465,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
         {
           message: text,
           userId: user?.id || 'default_user_guest',
-          agentId: selectedAgentId,
+          agentId: 'auto',
           history,
           sessionId: activeSessionId,
           guidedConversationId: activeGuidedTopic?.id || null,
@@ -1623,12 +1637,26 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
           Math.round((Date.now() - (recordingStartTimeRef.current || Date.now())) / 1000)
         );
         const audioBlob = new Blob(audioChunksRef.current, { type: actualMime });
+        audioChunksRef.current = [];
+        if (audioBlob.size < 100) {
+          setReflections((prev) => [
+            ...prev,
+            {
+              id: `guide-audio-empty-${Date.now()}`,
+              role: 'guide',
+              content:
+                'Não foi possível captar áudio do microfone. Verifique se o microfone está liberado no navegador e tente gravar novamente.',
+              timestamp: formatBrazilTime(),
+            },
+          ]);
+          return;
+        }
         const localObjectUrl = URL.createObjectURL(audioBlob);
         await processVoiceReflection(audioBlob, elapsedSeconds, actualMime, localObjectUrl);
       };
 
       recordingStartTimeRef.current = Date.now();
-      recorder.start();
+      recorder.start(250);
       setIsRecording(true);
       setRecordingDuration(0);
 
@@ -1645,6 +1673,11 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
       isRecordingCancelledRef.current = false;
       clearInterval(timerIntervalRef.current);
       setIsRecording(false);
+      try {
+        if (typeof mediaRecorderRef.current.requestData === 'function' && mediaRecorderRef.current.state === 'recording') {
+          mediaRecorderRef.current.requestData();
+        }
+      } catch {}
       mediaRecorderRef.current.stop();
     }
   };
@@ -1664,6 +1697,22 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
     isSendingOrStreamingRef.current = true;
     setIsReflecting(true);
 
+    const tempAudioId = `temp-user-audio-${Date.now()}`;
+    const tempIso = new Date().toISOString();
+    setReflections((prev) => [
+      ...prev.filter((r) => r.id !== 'initial'),
+      {
+        id: tempAudioId,
+        role: 'user',
+        content: 'Transcrevendo seu áudio...',
+        isVoice: true,
+        audioUrl: dataUrl,
+        durationSeconds,
+        created_at: tempIso,
+        timestamp: formatBrazilTime(tempIso),
+      },
+    ]);
+
     try {
       const history = reflections
         .filter((r) => r.id !== 'initial')
@@ -1677,7 +1726,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
         audioBase64: typeof audioPayload === 'string' ? audioPayload : null,
         mimeType,
         userId: user?.id || 'default_user_guest',
-        agentId: selectedAgentId,
+        agentId: 'auto',
         durationSeconds,
         history,
         sessionId: activeSessionId,
@@ -1730,7 +1779,11 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
         timestamp: formatBrazilTime(guideAudioIso),
       };
 
-      setReflections((prev) => [...prev.filter((r) => r.id !== 'initial'), userAudioEntry, guideAudioEntry]);
+      setReflections((prev) => [
+        ...prev.filter((r) => r.id !== 'initial' && r.id !== tempAudioId),
+        userAudioEntry,
+        guideAudioEntry,
+      ]);
 
       // Pré-aquece o 1º trecho de áudio em background no cache do navegador para clique instantâneo
       humanVoiceService.prewarmFirstSegment(guideAudioEntry.content);
@@ -1743,7 +1796,21 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
         }, 400);
       }
     } catch (err) {
-      console.error(err);
+      console.error('❌ Erro ao enviar áudio:', err);
+      const errDetail = err?.message || 'Não foi possível processar o áudio no momento.';
+      setReflections((prev) => [
+        ...prev.map((item) =>
+          item.id === tempAudioId
+            ? { ...item, content: 'Áudio não processado (falha ao enviar).' }
+            : item
+        ),
+        {
+          id: `guide-audio-err-${Date.now()}`,
+          role: 'guide',
+          content: `Houve um problema ao processar o seu áudio: ${errDetail}. Você pode gravar novamente ou digitar sua mensagem.`,
+          timestamp: formatBrazilTime(),
+        },
+      ]);
     } finally {
       isSendingOrStreamingRef.current = false;
       setIsReflecting(false);
@@ -2359,12 +2426,6 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                     >
                       <div className="flex items-center gap-2">
                         <span className="font-serif font-medium">{isUser ? 'Você' : guideName}</span>
-                        {!isUser && item.agentUsed?.name && item.agentUsed.slug !== 'izaque-master' && item.agentUsed.slug !== 'isaac-master' && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/40 font-serif flex items-center gap-1">
-                            {item.agentUsed.slug === 'pastor-joao-biblico' ? '📖 ' : item.agentUsed.slug === 'mentor-financeiro' ? '💰 ' : item.agentUsed.slug === 'mentora-lideranca' ? '👥 ' : '🌿 '}
-                            {item.agentUsed.name.split(' - ')[0]}
-                          </span>
-                        )}
                       </div>
                       <div className="flex items-center gap-1.5">
                         <span title={item.created_at ? formatBrazilDateTime(item.created_at) : undefined}>
@@ -2374,19 +2435,12 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                       </div>
                     </div>
 
-                    {/* Badges de Conexão: Memória Relembrada e Escrituras Bíblicas */}
-                    {!isUser && (
+                    {/* Badge de Memória Contínua */}
+                    {!isUser && item.memoriesRecalled > 0 && (
                       <div className="flex flex-wrap gap-1.5 mb-2">
-                        {item.memoriesRecalled > 0 && (
-                          <span className="text-[10px] font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200/60 dark:border-teal-800/40 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                            🌿 Relembrando conversas passadas
-                          </span>
-                        )}
-                        {item.agentUsed?.slug === 'pastor-joao-biblico' && (
-                          <span className="text-[10px] font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-800/40 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                            📖 Fundamentado na Palavra de Deus (JFA)
-                          </span>
-                        )}
+                        <span className="text-[10px] font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200/60 dark:border-teal-800/40 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                          🌿 Relembrando conversas passadas
+                        </span>
                       </div>
                     )}
 
@@ -2504,7 +2558,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                     <span className="font-medium truncate">
                       {activeGuidedTopic
                         ? `Roteiro do Superadmin: ${activeGuidedTopic.title}`
-                        : (activeAgent ? `Sugestões de ${activeAgent.name.split(' - ')[0]}` : 'Perguntas sugeridas para conduzir sua reflexão')}:
+                        : 'Perguntas sugeridas para conduzir sua reflexão'}:
                     </span>
                   </span>
 

@@ -30,7 +30,7 @@ import {
   normalizeGeminiVoiceId,
   unlockHtmlAudioElement,
 } from '../services/voiceService';
-import { updateUserProfile } from '../services/api';
+import { updateUserProfile, clearClientVoiceCache } from '../services/api';
 import { THEMES, applyAppTheme, saveAppTheme, getCurrentTheme, MULTI_THEME_ENABLED } from '../services/themeService';
 
 const GUIDE_NAME_SUGGESTIONS = ['Isaac', 'Mentor', 'Guia', 'Hermes', 'Sophia', 'Conselheiro'];
@@ -149,29 +149,20 @@ export default function UserSettingsModal({
           : localStorage.getItem('izaque_immersive_voice') === 'true'
       );
 
-      if (isEdsonOrMaster) {
-        setVoiceEngine(prefs.voice_engine || systemSettings?.default_voice_engine || globalVoice.voiceEngine || 'gemini');
-        setGeminiVoice(normalizeGeminiVoiceId(prefs.gemini_voice || systemSettings?.default_gemini_voice || globalVoice.geminiVoice || 'Aoede'));
-        setVoiceGender(prefs.voice_gender || systemSettings?.default_voice_gender || globalVoice.gender || 'male');
-        setVoiceURI(prefs.voice_uri ?? systemSettings?.default_voice_uri ?? globalVoice.voiceURI ?? '');
-        setVoiceRate(
-          prefs.voice_rate !== undefined
-            ? Number(prefs.voice_rate)
-            : Number(systemSettings?.default_voice_rate ?? globalVoice.rate ?? 0.90)
-        );
-        setVoicePitch(
-          prefs.voice_pitch !== undefined
-            ? Number(prefs.voice_pitch)
-            : Number(systemSettings?.default_voice_pitch ?? globalVoice.pitch ?? 0.95)
-        );
-      } else {
-        setVoiceEngine(systemSettings?.default_voice_engine || globalVoice.voiceEngine || 'gemini');
-        setGeminiVoice(normalizeGeminiVoiceId(systemSettings?.default_gemini_voice || globalVoice.geminiVoice || 'Aoede'));
-        setVoiceGender(systemSettings?.default_voice_gender || globalVoice.gender || 'male');
-        setVoiceURI(systemSettings?.default_voice_uri ?? globalVoice.voiceURI ?? '');
-        setVoiceRate(Number(systemSettings?.default_voice_rate ?? globalVoice.rate ?? 0.90));
-        setVoicePitch(Number(systemSettings?.default_voice_pitch ?? globalVoice.pitch ?? 0.95));
-      }
+      setVoiceEngine(prefs.voice_engine || systemSettings?.default_voice_engine || globalVoice.voiceEngine || 'gemini');
+      setGeminiVoice(normalizeGeminiVoiceId(prefs.gemini_voice || systemSettings?.default_gemini_voice || globalVoice.geminiVoice || 'Aoede'));
+      setVoiceGender(prefs.voice_gender || systemSettings?.default_voice_gender || globalVoice.gender || 'male');
+      setVoiceURI(prefs.voice_uri ?? systemSettings?.default_voice_uri ?? globalVoice.voiceURI ?? '');
+      setVoiceRate(
+        prefs.voice_rate !== undefined
+          ? Number(prefs.voice_rate)
+          : Number(globalVoice.rate ?? systemSettings?.default_voice_rate ?? 0.90)
+      );
+      setVoicePitch(
+        prefs.voice_pitch !== undefined
+          ? Number(prefs.voice_pitch)
+          : Number(globalVoice.pitch ?? systemSettings?.default_voice_pitch ?? 0.95)
+      );
 
       setAppTheme(prefs.app_theme || getCurrentTheme());
       setAvailableVoices(humanVoiceService.getAvailableVoices());
@@ -290,25 +281,15 @@ export default function UserSettingsModal({
 
     // Se for o Edson (SuperAdmin), salva e propaga os parâmetros de voz/leitor para toda a plataforma.
     // Para os demais usuários, mantém estritamente os parâmetros de voz do Edson.
-    const masterVoiceSettings = isEdsonOrMaster
-      ? {
-          voice_engine: voiceEngine,
-          gemini_voice: cleanVoice,
-          voice_gender: voiceGender,
-          voice_rate: voiceRate,
-          voice_pitch: voicePitch,
-          voice_uri: voiceURI,
-          prefer_browser: voiceEngine === 'browser',
-        }
-      : {
-          voice_engine: systemSettings?.default_voice_engine || humanVoiceService.getSettings().voiceEngine,
-          gemini_voice: normalizeGeminiVoiceId(systemSettings?.default_gemini_voice || humanVoiceService.getSettings().geminiVoice),
-          voice_gender: systemSettings?.default_voice_gender || humanVoiceService.getSettings().gender,
-          voice_rate: Number(systemSettings?.default_voice_rate ?? humanVoiceService.getSettings().rate ?? 0.90),
-          voice_pitch: Number(systemSettings?.default_voice_pitch ?? humanVoiceService.getSettings().pitch ?? 0.95),
-          voice_uri: systemSettings?.default_voice_uri ?? humanVoiceService.getSettings().voiceURI ?? '',
-          prefer_browser: Boolean(systemSettings?.default_prefer_browser ?? humanVoiceService.getSettings().preferBrowser),
-        };
+    const masterVoiceSettings = {
+      voice_engine: voiceEngine,
+      gemini_voice: cleanVoice,
+      voice_gender: voiceGender,
+      voice_rate: voiceRate,
+      voice_pitch: voicePitch,
+      voice_uri: voiceURI,
+      prefer_browser: voiceEngine === 'browser',
+    };
 
     const newPreferences = {
       ...(profile?.preferences || {}),
@@ -329,9 +310,11 @@ export default function UserSettingsModal({
     localStorage.setItem('izaque_ambient_volume', ambientVolume.toString());
     localStorage.setItem('izaque_ambient_enabled', isAmbientEnabled ? 'true' : 'false');
     localStorage.setItem('izaque_immersive_voice', immersiveVoice ? 'true' : 'false');
+    localStorage.setItem('isaac_user_voice_customized', 'true');
 
     if (onGuideNameChanged) onGuideNameChanged(finalGuideName);
 
+    clearClientVoiceCache();
     humanVoiceService.saveSettings({
       voiceEngine: masterVoiceSettings.voice_engine,
       geminiVoice: masterVoiceSettings.gemini_voice,
@@ -708,8 +691,8 @@ export default function UserSettingsModal({
                 </span>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
                   {isEdsonOrMaster
-                    ? 'O tipo de voz e parâmetros salvos aqui são aplicados para todos os usuários do app'
-                    : 'Voz neural oficial configurada pela curadoria da Plataforma Isaac'}
+                    ? 'A voz e o ritmo salvos aqui atualizam o chat e servem como padrão da Plataforma'
+                    : 'Escolha a voz e o ritmo do seu mentor no chat (sincronizado com sua conta)'}
                 </p>
               </div>
 
@@ -742,28 +725,8 @@ export default function UserSettingsModal({
               </button>
             </div>
 
-            {!isEdsonOrMaster ? (
-              <div className="p-3.5 rounded-2xl bg-teal-50/60 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-teal-700/10 flex items-center justify-center text-teal-800 dark:text-teal-300 shrink-0">
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-semibold text-stone-800 dark:text-stone-100">
-                      {GEMINI_VOICES.find((v) => v.id === geminiVoice)?.name || 'Voz Neural Isaac'}
-                    </div>
-                    <div className="text-[10px] text-stone-500 dark:text-stone-400">
-                      {GEMINI_VOICES.find((v) => v.id === geminiVoice)?.description || 'Entonação serena e humanizada'}
-                    </div>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-700 text-white shrink-0">
-                  Ativa
-                </span>
-              </div>
-            ) : (
-              <>
-            {/* SELEÇÃO DO MOTOR DE VOZ (EXCLUSIVO EDSON / MASTER) */}
+            <>
+            {/* SELEÇÃO DO MOTOR DE VOZ */}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -811,9 +774,9 @@ export default function UserSettingsModal({
               </button>
             </div>
 
-            {/* SE O MOTOR FOR GEMINI NATIVO: CARDS DE VOZES OFICIAIS */}
+            {/* SE O MOTOR FOR GEMINI NATIVO: CARDS DE VOZES OFICIAIS + RITMO */}
             {voiceEngine === 'gemini' && (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-3 pt-1">
                 <label className="block text-[11px] font-medium text-stone-600 dark:text-stone-300">
                   Escolha a Personalidade da Voz do Gemini:
                 </label>
@@ -844,6 +807,23 @@ export default function UserSettingsModal({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Ritmo da Fala também disponível no motor Gemini */}
+                <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-800/80 border border-stone-200 dark:border-slate-700/80 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-stone-700 dark:text-stone-200">Ritmo da Fala no Chat</span>
+                    <span className="font-mono text-teal-700 dark:text-teal-400 font-semibold">{voiceRate.toFixed(2)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.75"
+                    max="1.25"
+                    step="0.05"
+                    value={voiceRate}
+                    onChange={(e) => setVoiceRate(parseFloat(e.target.value))}
+                    className="w-full accent-teal-700 cursor-pointer"
+                  />
                 </div>
               </div>
             )}
@@ -965,7 +945,6 @@ export default function UserSettingsModal({
               </div>
             )}
               </>
-            )}
           </div>
         </div>
 

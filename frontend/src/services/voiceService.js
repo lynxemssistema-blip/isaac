@@ -5,7 +5,7 @@
  * - Desbloqueio síncrono de <audio> para iOS Safari / Android Chrome
  */
 
-import { cleanTextForSpeech, fetchVoiceAudio } from './api';
+import { cleanTextForSpeech, fetchVoiceAudio, clearClientVoiceCache } from './api';
 
 export const GEMINI_VOICES = [
   { id: 'Aoede', name: 'Aoede (Mentora Acolhedora)', gender: 'female', description: 'Voz feminina suave, serena e confortante' },
@@ -234,14 +234,19 @@ class HumanVoiceService {
       localStorage.setItem('izaque_voice_prefer_browser', val);
     }
 
+    clearClientVoiceCache();
+    window.dispatchEvent(new CustomEvent('isaac-voice-settings-changed', { detail: this.getSettings() }));
     window.dispatchEvent(new Event('storage'));
   }
 
   /**
-   * Aplica os parâmetros globais herdados da conta do Edson Manoel em ambos os namespaces de storage
+   * Aplica os parâmetros globais herdados da conta do Edson Manoel quando o usuário ainda não personalizou sua voz
    */
-  applySystemMasterSettings(sys) {
+  applySystemMasterSettings(sys, { onlyIfUnset = false } = {}) {
     if (!sys || typeof window === 'undefined') return;
+    if (onlyIfUnset && localStorage.getItem('isaac_user_voice_customized') === 'true') {
+      return;
+    }
     const engine = sys.default_voice_engine || 'gemini';
     const preferBrowser =
       sys.default_prefer_browser !== undefined
@@ -541,6 +546,16 @@ class HumanVoiceService {
 
           audio.src = segRes.audioUrl;
           audio.currentTime = 0;
+          const targetRate = Math.max(
+            0.70,
+            Math.min(1.30, Number(customBrowserSettings?.rate ?? saved.rate ?? 1.0) || 1.0)
+          );
+          audio.playbackRate = targetRate;
+          try {
+            audio.preservesPitch = true;
+            audio.mozPreservesPitch = true;
+            audio.webkitPreservesPitch = true;
+          } catch {}
           const playPromise = audio.play();
           if (playPromise !== undefined) {
             playPromise.catch(reject);
