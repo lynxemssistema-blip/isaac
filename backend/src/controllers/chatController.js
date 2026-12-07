@@ -1278,7 +1278,16 @@ export async function handleAudioChatMessage(req, res) {
     maybeSummarizeSessionAsync(resolvedSessionId, userId);
   } catch (error) {
     console.error('❌ [Audio Chat Error]:', error);
-    res.status(500).json({ error: 'Erro ao processar mensagem de áudio.', details: error.message });
+    const msg = String(error?.message || '');
+    const isGeminiQuotaOrCredits =
+      /\b402\b/.test(msg) || /prepayment credits|RESOURCE_EXHAUSTED|quota/i.test(msg);
+    if (isGeminiQuotaOrCredits) {
+      return res.status(503).json({
+        error: 'A chave de IA (Gemini) configurada no servidor está sem créditos (HTTP 402). Atualize GEMINI_API_KEY no Easypanel.',
+        details: msg,
+      });
+    }
+    res.status(500).json({ error: 'Erro ao processar mensagem de áudio.', details: msg });
   }
 }
 
