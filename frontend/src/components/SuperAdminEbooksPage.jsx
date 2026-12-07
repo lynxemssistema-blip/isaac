@@ -438,9 +438,15 @@ function buildPrintableBookHtml(ebooksArray, collectionMeta) {
 <body>
   <div class="print-toolbar">
     <span><strong>Estúdio Editorial ISAAC®</strong> — Selecione o destino <strong>"Salvar como PDF"</strong> na janela de impressão.</span>
-    <button class="print-btn" onclick="window.print()">Salvar / Imprimir PDF Agora</button>
+    <button id="isaac-print-pdf-btn" class="print-btn" type="button">Salvar / Imprimir PDF Agora</button>
   </div>
   ${volumesHtml}
+  <script>
+    (function () {
+      var btn = document.getElementById('isaac-print-pdf-btn');
+      if (btn) btn.addEventListener('click', function () { window.print(); });
+    })();
+  </script>
 </body>
 </html>`;
 }
