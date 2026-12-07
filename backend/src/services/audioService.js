@@ -1,3 +1,4 @@
+import { spawn } from 'child_process';
 import { genAI, CHAT_MODEL, FALLBACK_CHAT_MODELS } from '../config/gemini.js';
 
 const ALLOWED_AUDIO_MIME_TYPES = new Set([
@@ -18,6 +19,66 @@ function normalizeAudioMimeType(rawMime = 'audio/webm') {
 }
 
 /**
+ * Converte áudios de navegadores (webm/opus, mp4/aac, ogg) para WAV 16kHz mono PCM via FFmpeg
+ * evitando rejeições por containers sem cabeçalho de duração; faz fallback seguro se FFmpeg não existir.
+ */
+async function transcodeAudioBase64ToWav(audioBase64, mimeType = 'audio/webm') {
+  const normalizedMime = normalizeAudioMimeType(mimeType);
+  if (normalizedMime === 'audio/wav') {
+    return { base64: audioBase64, mimeType: 'audio/wav' };
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    try {
+      const inputBuf = Buffer.from(audioBase64, 'base64');
+      if (!inputBuf || inputBuf.length === 0) {
+        return finish({ base64: audioBase64, mimeType: normalizedMime });
+      }
+
+      const ff = spawn(
+        'ffmpeg',
+        ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1'],
+        { windowsHide: true }
+      );
+
+      const outChunks = [];
+      const timer = setTimeout(() => {
+        try {
+          ff.kill('SIGKILL');
+        } catch {}
+        finish({ base64: audioBase64, mimeType: normalizedMime });
+      }, 10_000);
+
+      ff.stdout.on('data', (chunk) => outChunks.push(chunk));
+      ff.stdin.on('error', () => {});
+      ff.on('error', () => {
+        clearTimeout(timer);
+        finish({ base64: audioBase64, mimeType: normalizedMime });
+      });
+      ff.on('close', (code) => {
+        clearTimeout(timer);
+        const outBuf = Buffer.concat(outChunks);
+        if (code === 0 && outBuf.length > 44) {
+          return finish({ base64: outBuf.toString('base64'), mimeType: 'audio/wav' });
+        }
+        return finish({ base64: audioBase64, mimeType: normalizedMime });
+      });
+
+      ff.stdin.end(inputBuf);
+    } catch {
+      finish({ base64: audioBase64, mimeType: normalizedMime });
+    }
+  });
+}
+
+/**
  * Transcreve um áudio enviado pelo usuário usando a capacidade multimodal do Gemini
  * @param {string} audioBase64 Dados do áudio em base64
  * @param {string} mimeType Tipo MIME do áudio (ex: 'audio/webm', 'audio/mp4', 'audio/wav')
@@ -29,10 +90,11 @@ export async function transcribeAudioWithGemini(audioBase64, mimeType = 'audio/w
   );
   let lastError;
 
+  const preparedAudio = await transcodeAudioBase64ToWav(audioBase64, mimeType);
   const audioPart = {
     inlineData: {
-      data: audioBase64,
-      mimeType: normalizeAudioMimeType(mimeType),
+      data: preparedAudio.base64,
+      mimeType: preparedAudio.mimeType,
     },
   };
 

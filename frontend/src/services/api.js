@@ -377,7 +377,13 @@ export async function sendAudioChatMessage({
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `Erro ao processar áudio: status ${response.status}`);
+      const baseMsg = errorData.error || `Erro ao processar áudio: status ${response.status}`;
+      const detailMsg = errorData.details ? String(errorData.details).trim() : '';
+      const fullMsg =
+        detailMsg && !baseMsg.includes(detailMsg)
+          ? `${baseMsg} (${detailMsg.slice(0, 180)})`
+          : baseMsg;
+      throw new Error(fullMsg);
     }
 
     return await response.json();
