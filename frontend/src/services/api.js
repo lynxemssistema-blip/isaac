@@ -283,6 +283,19 @@ export async function fetchActiveAgents() {
  * @param {string} [params.sessionId] ID da sessão de conversa
  * @returns {Promise<{transcription: string, reply: string, agentUsed: object, memoriesUsed: Array, knowledgeUsed: Array, timestamp: string}>}
  */
+function blobToBase64Data(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || '');
+      const commaIdx = raw.indexOf(',');
+      resolve(commaIdx !== -1 ? raw.slice(commaIdx + 1) : raw);
+    };
+    reader.onerror = () => reject(new Error('Falha ao converter áudio gravado.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function sendAudioChatMessage({
   audioBlob = null,
   audioBase64 = null,
@@ -298,6 +311,10 @@ export async function sendAudioChatMessage({
     role: item.role,
     content: item.content,
   }));
+
+  if (audioBlob instanceof Blob && audioBlob.size === 0) {
+    throw new Error('O áudio gravado ficou vazio. Verifique a permissão do microfone e tente novamente.');
+  }
 
   try {
     let response;
@@ -317,6 +334,28 @@ export async function sendAudioChatMessage({
         method: 'POST',
         body: formData,
       });
+
+      if (response.status === 400 || response.status === 415) {
+        const b64 = await blobToBase64Data(audioBlob);
+        if (b64) {
+          response = await authFetch(`${BACKEND_URL}/api/chat/audio`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              audioBase64: b64,
+              mimeType,
+              userId,
+              agentId,
+              durationSeconds,
+              sessionId,
+              guidedConversationId,
+              history: cleanHistory,
+            }),
+          });
+        }
+      }
     } else {
       response = await authFetch(`${BACKEND_URL}/api/chat/audio`, {
         method: 'POST',
@@ -360,6 +399,17 @@ export async function sendAudioChatMessage({
 // Cache rápido de Blobs de áudio em RAM no navegador (reprodução instantânea < 1ms ao repetir ou após pré-aquecimento)
 const clientVoiceBlobCache = new Map();
 
+export function clearClientVoiceCache() {
+  for (const url of clientVoiceBlobCache.values()) {
+    try {
+      if (typeof url === 'string' && url.startsWith('blob:')) {
+        URL.revokeObjectURL(url);
+      }
+    } catch {}
+  }
+  clientVoiceBlobCache.clear();
+}
+
 function base64ToBlobUrl(base64, mimeType = 'audio/wav') {
   const binary = atob(base64);
   const len = binary.length;
@@ -386,7 +436,8 @@ export async function fetchVoiceAudio({ text, messageId, voiceName = 'Aoede', is
     throw new Error('Texto não possui caracteres válidos para leitura.');
   }
 
-  const memKey = `${isPreview ? String(voiceName || 'Aoede').toLowerCase() : 'edson_master'}_${cleanText}`;
+  const normalizedMemVoice = String(voiceName || 'Aoede').trim().toLowerCase();
+  const memKey = `${normalizedMemVoice}_${cleanText}`;
   const cachedBlobUrl = clientVoiceBlobCache.get(memKey);
   if (cachedBlobUrl) {
     return {
@@ -414,14 +465,16 @@ export async function fetchVoiceAudio({ text, messageId, voiceName = 'Aoede', is
         const data = await response.json();
         if (data?.audioBase64) {
           const blobUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
-          if (clientVoiceBlobCache.size >= 80) {
-            const oldestKey = clientVoiceBlobCache.keys().next().value;
-            if (oldestKey) {
-              URL.revokeObjectURL(clientVoiceBlobCache.get(oldestKey));
-              clientVoiceBlobCache.delete(oldestKey);
+          if (!data.isFallback) {
+            if (clientVoiceBlobCache.size >= 80) {
+              const oldestKey = clientVoiceBlobCache.keys().next().value;
+              if (oldestKey) {
+                URL.revokeObjectURL(clientVoiceBlobCache.get(oldestKey));
+                clientVoiceBlobCache.delete(oldestKey);
+              }
             }
+            clientVoiceBlobCache.set(memKey, blobUrl);
           }
-          clientVoiceBlobCache.set(memKey, blobUrl);
           return {
             audioUrl: blobUrl,
             fromCache: Boolean(data.fromCache),

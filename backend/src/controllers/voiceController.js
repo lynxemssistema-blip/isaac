@@ -196,7 +196,7 @@ export async function generateGeminiAudio(text, requestedVoice = 'Aoede') {
   }
 
   const voiceName = normalizeGeminiVoiceId(requestedVoice);
-  const ttsModels = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'];
+  const ttsModels = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
   let lastError;
 
   for (const model of ttsModels) {
@@ -382,8 +382,7 @@ export async function synthesizeOrGetCachedVoice(rawText, requestedVoice, { isPr
   }
 
   const edsonConfig = await getEdsonGlobalVoiceConfig();
-  // Usa SEMPRE a voz oficial do Edson em todos os casos, exceto quando o próprio Admin está testando uma voz candidata no preview
-  const effectiveVoice = isPreview && requestedVoice
+  const effectiveVoice = requestedVoice
     ? normalizeGeminiVoiceId(requestedVoice)
     : edsonConfig.geminiVoice;
 
@@ -415,8 +414,8 @@ export async function synthesizeOrGetCachedVoice(rawText, requestedVoice, { isPr
   const jobPromise = (async () => {
     await ensureAudioCacheBucket();
 
-    // 3. TIER 2: Cache persistente no Supabase Storage (download direto pelo backend)
-    for (const candidateExt of ['wav', 'mp3']) {
+    // 3. TIER 2: Cache persistente no Supabase Storage (apenas WAV neural válido para não reutilizar MP3 de fallback)
+    for (const candidateExt of ['wav']) {
       const candidateFile = `voice_${normalizedVoice}_${textHash}.${candidateExt}`;
       try {
         const { data: blobData, error: dlErr } = await supabaseAdmin.storage
@@ -482,35 +481,39 @@ export async function synthesizeOrGetCachedVoice(rawText, requestedVoice, { isPr
     const base64 = audioResult.buffer.toString('base64');
     const mimeType = audioResult.contentType || 'audio/wav';
     const ext = audioResult.ext || 'wav';
+    const isFallback = audioResult.voiceName === 'GoogleTTS-Fallback';
     const actualFileName = `voice_${normalizedVoice}_${textHash}.${ext}`;
 
-    setMemoryAudio(cacheKey, {
-      base64,
-      mimeType,
-      ext,
-      voiceName: audioResult.voiceName || effectiveVoice,
-    });
+    if (!isFallback) {
+      setMemoryAudio(cacheKey, {
+        base64,
+        mimeType,
+        ext,
+        voiceName: audioResult.voiceName || effectiveVoice,
+      });
 
-    // Salva em background no Supabase Storage (não bloqueia a resposta para o usuário!)
-    supabaseAdmin.storage
-      .from(BUCKET_NAME)
-      .upload(actualFileName, audioResult.buffer, {
-        contentType: mimeType,
-        upsert: true,
-      })
-      .then(({ error }) => {
-        if (error) {
-          console.warn('⚠️ Aviso ao persistir áudio em audio_cache:', error.message);
-        } else {
-          console.log(`💾 [Voice Cache Saved] ${actualFileName}`);
-        }
-      })
-      .catch(() => {});
+      // Salva em background no Supabase Storage (não bloqueia a resposta para o usuário!)
+      supabaseAdmin.storage
+        .from(BUCKET_NAME)
+        .upload(actualFileName, audioResult.buffer, {
+          contentType: mimeType,
+          upsert: true,
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.warn('⚠️ Aviso ao persistir áudio em audio_cache:', error.message);
+          } else {
+            console.log(`💾 [Voice Cache Saved] ${actualFileName}`);
+          }
+        })
+        .catch(() => {});
+    }
 
     return {
       audioBase64: base64,
       mimeType,
       fromCache: false,
+      isFallback,
       cleanedText: cleanText,
       voiceName: audioResult.voiceName || effectiveVoice,
     };
@@ -578,6 +581,7 @@ export async function handleGenerateVoice(req, res) {
       mimeType: result.mimeType,
       audioUrl: `data:${result.mimeType};base64,${result.audioBase64}`,
       fromCache: result.fromCache,
+      isFallback: Boolean(result.isFallback),
       cleanedText: result.cleanedText,
       voiceName: result.voiceName,
     });
@@ -739,11 +743,13 @@ export async function handleDownloadVoice(req, res) {
     }
 
     const edsonConfig = await getEdsonGlobalVoiceConfig();
-    const effectiveVoice = edsonConfig.geminiVoice || normalizeGeminiVoiceId(voiceName || 'Aoede');
+    const effectiveVoice = voiceName
+      ? normalizeGeminiVoiceId(voiceName)
+      : edsonConfig.geminiVoice;
     const normalizedVoice = effectiveVoice.toLowerCase().replace(/[^a-z0-9]/g, '');
     const fullHash = crypto
       .createHash('sha256')
-      .update(`full_dl_v1_${normalizedVoice}_${cleanFull}`)
+      .update(`full_dl_v2_${normalizedVoice}_${cleanFull}`)
       .digest('hex')
       .slice(0, 24);
     const fullCacheKey = `full_${normalizedVoice}_${fullHash}`;
@@ -840,22 +846,25 @@ export async function handleDownloadVoice(req, res) {
     }
 
     const transcoded = await transcodeBufferToMp3(stitchedBuffer, stitchedFormat);
+    const hasAnyFallback = segResults.some((r) => Boolean(r?.isFallback) || r?.voiceName === 'GoogleTTS-Fallback');
 
-    setMemoryAudio(fullCacheKey, {
-      base64: transcoded.buffer.toString('base64'),
-      mimeType: transcoded.mimeType,
-      ext: transcoded.ext,
-      voiceName: effectiveVoice,
-    });
+    if (!hasAnyFallback) {
+      setMemoryAudio(fullCacheKey, {
+        base64: transcoded.buffer.toString('base64'),
+        mimeType: transcoded.mimeType,
+        ext: transcoded.ext,
+        voiceName: effectiveVoice,
+      });
 
-    if (transcoded.ext === 'mp3') {
-      supabaseAdmin.storage
-        .from(BUCKET_NAME)
-        .upload(storageFileName, transcoded.buffer, {
-          contentType: 'audio/mpeg',
-          upsert: true,
-        })
-        .catch(() => {});
+      if (transcoded.ext === 'mp3') {
+        supabaseAdmin.storage
+          .from(BUCKET_NAME)
+          .upload(storageFileName, transcoded.buffer, {
+            contentType: 'audio/mpeg',
+            upsert: true,
+          })
+          .catch(() => {});
+      }
     }
 
     res.setHeader('Content-Type', transcoded.mimeType);

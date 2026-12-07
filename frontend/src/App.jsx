@@ -257,8 +257,8 @@ export default function App() {
             applyAppTheme(p.app_theme);
           }
 
-          // REGRA MESTRE: Parâmetros de voz/leitor seguem SEMPRE os ajustes do Edson para todos os casos
-          if (isEdsonOrMaster) {
+          if (p.voice_engine || p.gemini_voice || p.voice_rate !== undefined || p.voice_uri) {
+            localStorage.setItem('isaac_user_voice_customized', 'true');
             humanVoiceService.saveSettings({
               voiceEngine: p.voice_engine || 'gemini',
               geminiVoice: p.gemini_voice || 'Aoede',
@@ -413,8 +413,8 @@ export default function App() {
         localStorage.setItem('isaac_app_theme', themeToApply);
         localStorage.setItem('izaque_app_theme', themeToApply);
 
-        // Aplica SEMPRE os parâmetros globais de voz/áudio herdados da conta do Edson para todos os casos
-        humanVoiceService.applySystemMasterSettings(res);
+        // Aplica os parâmetros globais de voz apenas se o usuário ainda não personalizou sua voz
+        humanVoiceService.applySystemMasterSettings(res, { onlyIfUnset: true });
 
         // Define trilha e guia padrão se o usuário for novo
         if (!localStorage.getItem('izaque_ambient_track') && res.default_ambient_track) {

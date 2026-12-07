@@ -52,6 +52,7 @@ import {
   normalizeGeminiVoiceId,
   unlockHtmlAudioElement,
 } from '../services/voiceService';
+import { clearClientVoiceCache } from '../services/api';
 
 const DEFAULT_OPEN_SECTIONS = {
   aiEngine: true,
@@ -351,6 +352,7 @@ export default function AdminSystemSettings({ currentUser }) {
         ...updated,
         default_gemini_voice: normalizeGeminiVoiceId(updated.default_gemini_voice),
       }));
+      clearClientVoiceCache();
       humanVoiceService.applySystemMasterSettings(updated);
       const savedThemeId = updated.default_theme || settings.default_theme || LOCKED_ACTIVE_THEME_ID;
       applyAppTheme(savedThemeId);
