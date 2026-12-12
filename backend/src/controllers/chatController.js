@@ -418,13 +418,14 @@ export function maybeSummarizeSessionAsync(sessionId, userId) {
         message: sumPrompt,
         temperature: 0.2,
         maxOutputTokens: 320,
-        purpose: 'background',
+        purpose: 'chat',
       });
 
-      if (summaryText && summaryText.trim()) {
+      const cleanSummary = String(summaryText || '').trim();
+      if (cleanSummary.length >= 30 && !/^[,\.;:\-\s]/.test(cleanSummary)) {
         await supabaseAdmin
           .from('izaque_chat_sessions')
-          .update({ summary: summaryText.trim(), summary_msg_count: total })
+          .update({ summary: cleanSummary, summary_msg_count: total })
           .eq('id', sessionId);
       }
     } catch (err) {
@@ -542,6 +543,36 @@ async function prepareChatContext({ message, userId, agentId, history = [], sess
       seenKnowledge.add(key);
       return true;
     });
+  }
+
+  // Fallback cronológico de continuidade: se a busca vetorial falhar ou perguntas genéricas ("onde paramos?")
+  // trouxerem poucas memórias, injeta automaticamente as memórias mais recentes do usuário.
+  if (allowCrossContext && isUserUuid && relevantMemories.length < 3) {
+    try {
+      const { data: recentMems } = await supabaseAdmin
+        .from('izaque_user_memories')
+        .select('id, category, content, created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(4);
+
+      if (Array.isArray(recentMems) && recentMems.length > 0) {
+        const seenMemContent = new Set(
+          relevantMemories.map((m) => String(m?.content || '').trim().toLowerCase()).filter(Boolean)
+        );
+        for (const rm of recentMems) {
+          const normContent = String(rm?.content || '').trim().toLowerCase();
+          if (!normContent || seenMemContent.has(normContent)) continue;
+          seenMemContent.add(normContent);
+          relevantMemories.push({
+            ...rm,
+            similarity: rm.similarity ?? 0.5,
+          });
+        }
+      }
+    } catch (recErr) {
+      console.warn('⚠️ Falha no fallback cronológico de memórias:', recErr.message);
+    }
   }
 
   const memoriesText = allowCrossContext ? formatMemoriesForPrompt(relevantMemories) : '';
