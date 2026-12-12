@@ -19,14 +19,11 @@ function normalizeAudioMimeType(rawMime = 'audio/webm') {
 }
 
 /**
- * Converte áudios de navegadores (webm/opus, mp4/aac, ogg) para WAV 16kHz mono PCM via FFmpeg
- * evitando rejeições por containers sem cabeçalho de duração; faz fallback seguro se FFmpeg não existir.
+ * Converte áudios de navegadores (webm/opus, mp4/aac, ogg, wav) para MP3 mono 16kHz 24kbps via FFmpeg
+ * (~10x menor que WAV PCM) acelerando o upload e decodificação no Gemini; faz fallback seguro se FFmpeg não existir.
  */
-async function transcodeAudioBase64ToWav(audioBase64, mimeType = 'audio/webm') {
+async function transcodeAudioBase64ForFastStt(audioBase64, mimeType = 'audio/webm') {
   const normalizedMime = normalizeAudioMimeType(mimeType);
-  if (normalizedMime === 'audio/wav') {
-    return { base64: audioBase64, mimeType: 'audio/wav' };
-  }
 
   return new Promise((resolve) => {
     let settled = false;
@@ -44,7 +41,25 @@ async function transcodeAudioBase64ToWav(audioBase64, mimeType = 'audio/webm') {
 
       const ff = spawn(
         'ffmpeg',
-        ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1'],
+        [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-i',
+          'pipe:0',
+          '-vn',
+          '-ac',
+          '1',
+          '-ar',
+          '16000',
+          '-b:a',
+          '24k',
+          '-c:a',
+          'libmp3lame',
+          '-f',
+          'mp3',
+          'pipe:1',
+        ],
         { windowsHide: true }
       );
 
@@ -65,8 +80,8 @@ async function transcodeAudioBase64ToWav(audioBase64, mimeType = 'audio/webm') {
       ff.on('close', (code) => {
         clearTimeout(timer);
         const outBuf = Buffer.concat(outChunks);
-        if (code === 0 && outBuf.length > 44) {
-          return finish({ base64: outBuf.toString('base64'), mimeType: 'audio/wav' });
+        if (code === 0 && outBuf.length > 64) {
+          return finish({ base64: outBuf.toString('base64'), mimeType: 'audio/mpeg' });
         }
         return finish({ base64: audioBase64, mimeType: normalizedMime });
       });
@@ -90,7 +105,7 @@ export async function transcribeAudioWithGemini(audioBase64, mimeType = 'audio/w
   );
   let lastError;
 
-  const preparedAudio = await transcodeAudioBase64ToWav(audioBase64, mimeType);
+  const preparedAudio = await transcodeAudioBase64ForFastStt(audioBase64, mimeType);
   const audioPart = {
     inlineData: {
       data: preparedAudio.base64,
@@ -98,15 +113,8 @@ export async function transcribeAudioWithGemini(audioBase64, mimeType = 'audio/w
     },
   };
 
-  const prompt = `
-Você é o transcritor de áudio do sistema "ISAAC".
-Sua função é ouvir atentamente este áudio em português e transcrever com máxima precisão palavra por palavra o desabafo ou pergunta do usuário.
-
-REGRAS:
-- Retorne EXCLUSIVAMENTE o texto transcrito.
-- Não adicione introduções, explicações, comentários ou aspas (ex: NUNCA diga "Aqui está a transcrição:").
-- Se o áudio for inaudível ou não contiver fala humana perceptível, retorne apenas: "[Áudio inaudível]".
-`;
+  const prompt =
+    'Transcreva fielmente em português o áudio do usuário. Retorne apenas o texto falado, sem comentários ou aspas. Se não houver fala audível, retorne apenas: [Áudio inaudível]';
 
   for (const modelCandidate of modelsToTry) {
     let timerId = null;
@@ -115,14 +123,14 @@ REGRAS:
         model: modelCandidate,
         generationConfig: {
           temperature: 0.1,
-          maxOutputTokens: 1024,
+          maxOutputTokens: 512,
         },
       });
 
       const timeoutPromise = new Promise((_, reject) => {
         timerId = setTimeout(
-          () => reject(new Error(`Timeout após 22s na transcrição (${modelCandidate})`)),
-          22_000
+          () => reject(new Error(`Timeout após 28s na transcrição (${modelCandidate})`)),
+          28_000
         );
       });
 
