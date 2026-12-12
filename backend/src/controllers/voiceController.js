@@ -146,7 +146,7 @@ export function splitTextIntoFastSpeechSegments(rawText) {
   let current = '';
 
   for (const sentence of sentences) {
-    const maxLen = segments.length === 0 ? 170 : 320;
+    const maxLen = segments.length === 0 ? 135 : 320;
     if (!current) {
       current = sentence;
     } else if ((current + ' ' + sentence).length <= maxLen) {
@@ -196,7 +196,7 @@ export async function generateGeminiAudio(text, requestedVoice = 'Aoede') {
   }
 
   const voiceName = normalizeGeminiVoiceId(requestedVoice);
-  const ttsModels = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+  const ttsModels = ['gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-tts'];
   let lastError;
 
   for (const model of ttsModels) {

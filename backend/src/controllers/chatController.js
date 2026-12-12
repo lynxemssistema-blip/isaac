@@ -961,7 +961,6 @@ export async function handleChatMessage(req, res) {
       timestamp: new Date().toISOString(),
     });
 
-    prewarmReplyFirstSegment(reply).catch(() => {});
     maybeSummarizeSessionAsync(resolvedSessionId, userId);
   } catch (error) {
     console.error('❌ [ISAAC Chat] Erro ao processar mensagem:');
@@ -1224,6 +1223,9 @@ export async function handleAudioChatMessage(req, res) {
       guidedConversationId,
     });
 
+    // Pré-aquece o 1º trecho da voz em paralelo com a persistência da sessão/mensagens
+    prewarmReplyFirstSegment(reply).catch(() => {});
+
     // Garante que o áudio pertença à sessão de conversa ativa
     let resolvedSessionId = null;
     try {
@@ -1305,7 +1307,6 @@ export async function handleAudioChatMessage(req, res) {
       timestamp: new Date().toISOString(),
     });
 
-    prewarmReplyFirstSegment(reply).catch(() => {});
     maybeSummarizeSessionAsync(resolvedSessionId, userId);
   } catch (error) {
     console.error('❌ [Audio Chat Error]:', error);
