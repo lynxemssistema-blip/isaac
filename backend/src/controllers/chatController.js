@@ -961,6 +961,7 @@ export async function handleChatMessage(req, res) {
       timestamp: new Date().toISOString(),
     });
 
+    extractAndSaveMemoryAsync(userId, transcription, reply);
     maybeSummarizeSessionAsync(resolvedSessionId, userId);
   } catch (error) {
     console.error('❌ [ISAAC Chat] Erro ao processar mensagem:');
@@ -1107,7 +1108,8 @@ export async function handleChatMessageStream(req, res) {
       if (!firstSentencePrewarmed) {
         prewarmReplyFirstSegment(fullReply).catch(() => {});
       }
-      maybeSummarizeSessionAsync(resolvedSessionId, userId);
+      extractAndSaveMemoryAsync(userId, transcription, reply);
+    maybeSummarizeSessionAsync(resolvedSessionId, userId);
     }
 
     sendSse({
@@ -1213,26 +1215,25 @@ export async function handleAudioChatMessage(req, res) {
       });
     }
 
-    // 2. PROCESSAR O CONTEÚDO TRANSCRITO NO PIPELINE DO MENTOR
-    const { reply, selectedAgent, relevantMemories, relevantKnowledge, guidedConversation } = await processChatMessageCore({
-      message: transcription,
-      userId,
-      agentId,
-      history,
-      sessionId,
-      guidedConversationId,
-    });
+    // 2. PROCESSAR O CONTEÚDO TRANSCRITO E RESOLVER SESSÃO EM PARALELO
+    const [chatCoreResult, resolvedSessionId] = await Promise.all([
+      processChatMessageCore({
+        message: transcription,
+        userId,
+        agentId,
+        history,
+        sessionId,
+        guidedConversationId,
+      }),
+      ensureUserSession(userId, sessionId, transcription, guidedConversationId).catch((sErr) => {
+        console.warn('⚠️ Aviso ao resolver sessão do chat de áudio:', sErr.message);
+        return sessionId || null;
+      }),
+    ]);
+    const { reply, selectedAgent, relevantMemories, relevantKnowledge, guidedConversation } = chatCoreResult;
 
-    // Pré-aquece o 1º trecho da voz em paralelo com a persistência da sessão/mensagens
+    // Pré-aquece o 1º trecho da voz em paralelo com a persistência das mensagens
     prewarmReplyFirstSegment(reply).catch(() => {});
-
-    // Garante que o áudio pertença à sessão de conversa ativa
-    let resolvedSessionId = null;
-    try {
-      resolvedSessionId = await ensureUserSession(userId, sessionId, transcription, guidedConversationId || guidedConversation?.id);
-    } catch (sErr) {
-      console.warn('⚠️ Aviso ao resolver sessão do chat de áudio:', sErr.message);
-    }
 
     // 3. SALVAR A TRANSCRIÇÃO E A RESPOSTA NO BANCO DE DADOS
     const isAgentUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selectedAgent?.id || '');
@@ -1307,6 +1308,7 @@ export async function handleAudioChatMessage(req, res) {
       timestamp: new Date().toISOString(),
     });
 
+    extractAndSaveMemoryAsync(userId, transcription, reply);
     maybeSummarizeSessionAsync(resolvedSessionId, userId);
   } catch (error) {
     console.error('❌ [Audio Chat Error]:', error);
