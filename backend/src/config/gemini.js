@@ -27,11 +27,18 @@ if (!apiKey) {
 export const genAI = new GoogleGenerativeAI(apiKey || 'placeholder');
 
 // Proteção para Produção / Easypanel:
-// Se o usuário tiver configurado um modelo descontinuado pelo Google (ex: gemini-2.0-flash ou gemini-2.5-flash),
-// redirecionamos automaticamente para gemini-3.6-flash para evitar 404/500 no Easypanel.
+// Se o usuário tiver configurado um modelo descontinuado pelo Google (ex: 2.0-flash, 2.5-flash) ou
+// modelos de cota Free Tier diária ultra-restrita (gemini-3.6-flash / gemini-3.5-flash = 20 RPD),
+// priorizamos gemini-3.5-flash-lite (estável, sub-segundo e alta cota).
 let rawChatModel = (process.env.GEMINI_CHAT_MODEL || '').trim();
-if (!rawChatModel || rawChatModel.includes('2.0-flash') || rawChatModel.includes('2.5-flash')) {
-  rawChatModel = 'gemini-3.6-flash';
+if (
+  !rawChatModel ||
+  rawChatModel.includes('2.0-flash') ||
+  rawChatModel.includes('2.5-flash') ||
+  rawChatModel === 'gemini-3.6-flash' ||
+  rawChatModel === 'gemini-3.5-flash'
+) {
+  rawChatModel = 'gemini-3.5-flash-lite';
 }
 
 export const CHAT_MODEL = rawChatModel;
@@ -45,4 +52,11 @@ if (!rawEmbeddingModel || rawEmbeddingModel.includes('text-embedding-004') || ra
 }
 
 export const EMBEDDING_MODEL = rawEmbeddingModel;
-export const FALLBACK_CHAT_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+export const FALLBACK_CHAT_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
+];

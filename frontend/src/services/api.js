@@ -93,7 +93,7 @@ export async function sendChatMessage({ message, userId, agentId, history = [], 
         agentId,
         sessionId,
         guidedConversationId,
-        history: history.map((item) => ({
+        history: (Array.isArray(history) ? history : []).slice(-16).map((item) => ({
           role: item.role,
           content: item.content,
         })),
@@ -119,7 +119,7 @@ export async function sendChatMessageStream(
   { message, userId, agentId, history = [], sessionId, guidedConversationId },
   { onMeta, onDelta, onDone } = {}
 ) {
-  const cleanHistory = history.map((item) => ({
+  const cleanHistory = (Array.isArray(history) ? history : []).slice(-16).map((item) => ({
     role: item.role,
     content: item.content,
   }));
@@ -307,7 +307,7 @@ export async function sendAudioChatMessage({
   sessionId,
   guidedConversationId,
 }) {
-  const cleanHistory = history.map((item) => ({
+  const cleanHistory = (Array.isArray(history) ? history : []).slice(-16).map((item) => ({
     role: item.role,
     content: item.content,
   }));

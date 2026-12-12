@@ -14,9 +14,86 @@ export const DEFAULT_AI_CONFIG = {
   ai_provider_mode: 'gemini', // 'gemini' | 'hybrid' | 'vps'
   vps_model: 'qwen2.5-coder:1.5b',
   vps_auto_fallback_gemini: true,
-  gemini_auto_fallback_vps: true,
+  gemini_auto_fallback_vps: false,
   vps_max_concurrent: 12,
 };
+
+const geminiModelCooldowns = new Map(); // modelName -> expiresAtMs
+
+function getOrderedGeminiModels() {
+  const unique = [CHAT_MODEL, ...(FALLBACK_CHAT_MODELS || [])].filter(
+    (m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx
+  );
+  const now = Date.now();
+  const ready = [];
+  const cooled = [];
+  for (const m of unique) {
+    const exp = geminiModelCooldowns.get(m) || 0;
+    if (exp > now) {
+      cooled.push({ model: m, exp });
+    } else {
+      geminiModelCooldowns.delete(m);
+      ready.push(m);
+    }
+  }
+  cooled.sort((a, b) => a.exp - b.exp);
+  return [...ready, ...cooled.map((c) => c.model)];
+}
+
+function isFatalGeminiKeyError(err) {
+  const msg = String(err?.message || '');
+  return (
+    /API_KEY_INVALID|API key not valid/i.test(msg) ||
+    /\b401\b/.test(msg) ||
+    /\b402\b/.test(msg) ||
+    /prepayment credits/i.test(msg)
+  );
+}
+
+function recordGeminiModelFailure(modelName, err) {
+  const msg = String(err?.message || '');
+  const now = Date.now();
+  if (/\b404\b|not found|no longer available/i.test(msg)) {
+    geminiModelCooldowns.set(modelName, now + 6 * 60 * 60 * 1000);
+    return;
+  }
+  if (/\b429\b|RESOURCE_EXHAUSTED|quota exceeded|rate.?limit/i.test(msg)) {
+    const retryMatch = msg.match(/retryDelay["':\s]+(\d+)s/i) || msg.match(/retry in\s+(\d+)h/i);
+    const isDailyQuota = /PerDay|FreeTier|retry in\s+\d+h/i.test(msg) || (retryMatch && Number(retryMatch[1]) > 120);
+    const cooldownMs = isDailyQuota ? 30 * 60 * 1000 : 60 * 1000;
+    geminiModelCooldowns.set(modelName, now + cooldownMs);
+    return;
+  }
+  if (/timeout|aborted|400\b|500\b|502\b|503\b|504\b|fetch failed/i.test(msg)) {
+    geminiModelCooldowns.set(modelName, now + 45 * 1000);
+  }
+}
+
+function runWithTimeout(promiseFactory, timeoutMs, label) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`Timeout após ${Math.round(timeoutMs / 1000)}s (${label})`));
+    }, timeoutMs);
+
+    Promise.resolve()
+      .then(() => promiseFactory())
+      .then((res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
 
 let inFlightVpsRequests = 0;
 
@@ -30,7 +107,7 @@ export function normalizeAiConfig(raw = {}) {
     vps_auto_fallback_gemini:
       raw?.vps_auto_fallback_gemini !== undefined ? Boolean(raw.vps_auto_fallback_gemini) : true,
     gemini_auto_fallback_vps:
-      raw?.gemini_auto_fallback_vps !== undefined ? Boolean(raw.gemini_auto_fallback_vps) : true,
+      raw?.gemini_auto_fallback_vps !== undefined ? Boolean(raw.gemini_auto_fallback_vps) : false,
     vps_max_concurrent: maxConc,
   };
 }
@@ -243,9 +320,7 @@ async function callGeminiCompletion({
   maxOutputTokens = 4096,
   jsonMode = false,
 }) {
-  const modelsToTry = [CHAT_MODEL, ...(FALLBACK_CHAT_MODELS || [])].filter(
-    (m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx
-  );
+  const modelsToTry = getOrderedGeminiModels();
   let lastErr = null;
 
   for (const modelCandidate of modelsToTry) {
@@ -266,23 +341,28 @@ async function callGeminiCompletion({
         generationConfig,
       });
 
-      let text = '';
-      if (Array.isArray(recentHistory) && recentHistory.length > 0) {
-        const chatSession = model.startChat({ history: recentHistory });
-        const result = await chatSession.sendMessage(message);
-        text = result.response.text();
-      } else {
-        const result = await model.generateContent(message);
-        text = result.response.text();
-      }
+      const text = await runWithTimeout(
+        async () => {
+          if (Array.isArray(recentHistory) && recentHistory.length > 0) {
+            const chatSession = model.startChat({ history: recentHistory });
+            const result = await chatSession.sendMessage(message);
+            return result.response.text();
+          }
+          const result = await model.generateContent(message);
+          return result.response.text();
+        },
+        18_000,
+        modelCandidate
+      );
 
       const cleaned = jsonMode ? extractCleanJsonText(text) : String(text || '').trim();
-      if (cleaned) return cleaned;
+      if (cleaned) return { text: cleaned, modelUsed: modelCandidate };
+      throw new Error(`Resposta vazia de ${modelCandidate}`);
     } catch (err) {
       lastErr = err;
-      const isNotFound = err?.message && (err.message.includes('404') || err.message.includes('not found'));
-      if (isNotFound) continue;
-      throw err;
+      if (isFatalGeminiKeyError(err)) throw err;
+      recordGeminiModelFailure(modelCandidate, err);
+      console.warn(`⚠️ [Gemini Fallback] ${modelCandidate} falhou (${String(err?.message || err).slice(0, 140)}), tentando próximo modelo Gemini...`);
     }
   }
 
@@ -321,7 +401,7 @@ export async function generateUnifiedText({
         return { text, providerUsed: 'vps', modelUsed: config.vps_model };
       }
 
-      const text = await callGeminiCompletion({
+      const { text, modelUsed } = await callGeminiCompletion({
         systemInstruction,
         recentHistory,
         message,
@@ -329,7 +409,7 @@ export async function generateUnifiedText({
         maxOutputTokens,
         jsonMode,
       });
-      return { text, providerUsed: 'gemini', modelUsed: CHAT_MODEL };
+      return { text, providerUsed: 'gemini', modelUsed };
     } catch (err) {
       lastError = err;
       console.warn(`⚠️ [AI Router] Provedor "${provider}" falhou (${err.message}). Tentando contingência se ativa...`);
@@ -456,9 +536,7 @@ async function streamFromGemini({
   isClientClosed = () => false,
   onDelta,
 }) {
-  const modelsToTry = [CHAT_MODEL, ...(FALLBACK_CHAT_MODELS || [])].filter(
-    (m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx
-  );
+  const modelsToTry = getOrderedGeminiModels();
   let fullReply = '';
   let lastErr = null;
 
@@ -474,7 +552,11 @@ async function streamFromGemini({
       });
 
       const chatSession = model.startChat({ history: recentHistory || [] });
-      const streamRes = await chatSession.sendMessageStream(message);
+      const streamRes = await runWithTimeout(
+        () => chatSession.sendMessageStream(message),
+        18_000,
+        `${modelCandidate}:stream`
+      );
 
       for await (const chunk of streamRes.stream) {
         if (isClientClosed()) break;
@@ -488,11 +570,12 @@ async function streamFromGemini({
       if (fullReply || isClientClosed()) {
         return { fullReply, providerUsed: 'gemini', modelUsed: modelCandidate };
       }
+      throw new Error(`Stream vazio de ${modelCandidate}`);
     } catch (err) {
       lastErr = err;
-      const isNotFound = err?.message && (err.message.includes('404') || err.message.includes('not found'));
-      if (isNotFound && !fullReply) continue;
-      throw err;
+      if (fullReply || isFatalGeminiKeyError(err)) throw err;
+      recordGeminiModelFailure(modelCandidate, err);
+      console.warn(`⚠️ [Gemini Stream Fallback] ${modelCandidate} falhou antes do 1º token (${String(err?.message || err).slice(0, 140)}), tentando próximo modelo Gemini...`);
     }
   }
 
@@ -650,7 +733,7 @@ export async function runAiEngineLiveTest({ targetProvider = 'vps', vpsModelOver
     };
   }
 
-  const reply = await callGeminiCompletion({
+  const { text: reply, modelUsed: actualGeminiModel } = await callGeminiCompletion({
     systemInstruction: 'Você é ISAAC, mentor de clareza emocional. Responda em 1 frase curta e acolhedora em português.',
     message: 'Confirme em uma frase curta que o motor Google Gemini Cloud está ativo e conectado ao ISAAC.',
     temperature: 0.5,
@@ -659,7 +742,7 @@ export async function runAiEngineLiveTest({ targetProvider = 'vps', vpsModelOver
   return {
     ok: true,
     providerUsed: 'gemini',
-    modelUsed: CHAT_MODEL,
+    modelUsed: actualGeminiModel || CHAT_MODEL,
     latencyMs: Math.round(performance.now() - t0),
     reply,
   };
