@@ -961,7 +961,6 @@ export async function handleChatMessage(req, res) {
       timestamp: new Date().toISOString(),
     });
 
-    extractAndSaveMemoryAsync(userId, transcription, reply);
     maybeSummarizeSessionAsync(resolvedSessionId, userId);
   } catch (error) {
     console.error('❌ [ISAAC Chat] Erro ao processar mensagem:');
@@ -1308,7 +1307,6 @@ export async function handleAudioChatMessage(req, res) {
       timestamp: new Date().toISOString(),
     });
 
-    extractAndSaveMemoryAsync(userId, transcription, reply);
     maybeSummarizeSessionAsync(resolvedSessionId, userId);
   } catch (error) {
     console.error('❌ [Audio Chat Error]:', error);

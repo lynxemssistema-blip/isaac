@@ -555,6 +555,9 @@ export async function retryPendingPaidEbookDeliveries() {
  */
 export async function processAsaasEbookWebhook(event, payment = {}) {
   const extRef = String(payment?.externalReference || '').trim();
+  if (extRef && !extRef.toLowerCase().startsWith('isaac:ebook:')) {
+    return { ignored: true, reason: 'foreign_external_reference', event };
+  }
   const asaasPaymentId = payment?.id ? String(payment.id).trim() : '';
 
   let order = null;

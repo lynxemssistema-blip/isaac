@@ -504,30 +504,7 @@ export async function fetchVoiceAudio({ text, messageId, voiceName = 'Aoede', is
     console.warn('⚠️ [Voice] Backend /api/voice indisponível, buscando alternativas:', backendErr?.message);
   }
 
-  // 2. FALLBACK 1: Verifica diretamente no Supabase Storage se o áudio já foi gerado e salvo em cache
-  if (fileName) {
-    try {
-      const { data: publicUrlData } = supabase.storage
-        .from('audio_cache')
-        .getPublicUrl(fileName);
-
-      if (publicUrlData?.publicUrl) {
-        const headCheck = await fetch(publicUrlData.publicUrl, { method: 'HEAD' }).catch(() => null);
-        if (headCheck && headCheck.ok) {
-          return {
-            audioUrl: publicUrlData.publicUrl,
-            fromCache: true,
-            cleanedText: cleanText,
-            useSpeechSynthesis: false,
-          };
-        }
-      }
-    } catch (storageErr) {
-      console.warn('⚠️ [Voice] Verificação direta de cache no Supabase Storage indisponível:', storageErr?.message);
-    }
-  }
-
-  // 3. FALLBACK 2: Síntese nativa do navegador (Web Speech API pt-BR)
+  // 2. FALLBACK: Síntese nativa do navegador (Web Speech API pt-BR)
   return {
     audioUrl: null,
     fromCache: false,

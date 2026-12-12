@@ -1043,7 +1043,23 @@ export async function processEvolutionWebhookPayload(eventParam, body = {}) {
   const eventType = String(body?.event || eventParam || 'unknown')
     .toUpperCase()
     .replace(/[.-]/g, '_');
-  const instanceName = body?.instance || getEvoConfig().instanceName;
+  const evoCfg = getEvoConfig();
+  const allowedInstances = new Set(
+    [
+      evoCfg.instanceName,
+      evoCfg.instanceDisplayName,
+      process.env.EVOLUTION_INSTANCE_NAME,
+      process.env.EVOLUTION_INSTANCE_DISPLAY_NAME,
+    ]
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const incomingInstance = typeof body?.instance === 'string' ? body.instance.trim() : '';
+  if (incomingInstance && allowedInstances.size > 0 && !allowedInstances.has(incomingInstance.toLowerCase())) {
+    console.warn(`🛡️ [Evolution Isolation] Webhook ignorado de instância externa: "${incomingInstance}"`);
+    return { ignored: true, reason: 'foreign_evolution_instance', instance: incomingInstance };
+  }
+  const instanceName = incomingInstance || evoCfg.instanceName;
   const rawData = Array.isArray(body?.data) ? body.data[0] || {} : body?.data || {};
   const data = rawData?.messages?.[0] || rawData;
   const key = data?.key || rawData?.key || {};
