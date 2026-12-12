@@ -45,24 +45,14 @@ CREATE INDEX IF NOT EXISTS idx_izaque_ebooks_catalog_active_order
 
 ALTER TABLE public.izaque_ebooks_catalog ENABLE ROW LEVEL SECURITY;
 
+REVOKE ALL ON TABLE public.izaque_ebooks_catalog FROM PUBLIC, anon;
 GRANT ALL ON TABLE public.izaque_ebooks_catalog TO postgres, service_role;
-GRANT SELECT ON TABLE public.izaque_ebooks_catalog TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.izaque_ebooks_catalog TO authenticated;
+
+DROP POLICY IF EXISTS izaque_ebooks_catalog_public_read ON public.izaque_ebooks_catalog;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public'
-      AND tablename = 'izaque_ebooks_catalog'
-      AND policyname = 'izaque_ebooks_catalog_public_read'
-  ) THEN
-    CREATE POLICY izaque_ebooks_catalog_public_read
-      ON public.izaque_ebooks_catalog
-      FOR SELECT
-      TO anon, authenticated
-      USING (is_active = true);
-  END IF;
-
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname = 'public'

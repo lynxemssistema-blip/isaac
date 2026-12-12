@@ -159,7 +159,9 @@ export async function createOrGetWhatsappSubscriptionCheckout({ userId, cpfCnpj,
   if (subscriptionId) {
     try {
       const existingSub = await asaasRequest(`/subscriptions/${encodeURIComponent(subscriptionId)}`);
-      if (existingSub && existingSub.status === 'ACTIVE' && !existingSub.deleted) {
+      const subExtRef = String(existingSub?.externalReference || '').trim().toLowerCase();
+      const belongsToIsaac = !subExtRef || subExtRef.startsWith('isaac:');
+      if (existingSub && existingSub.status === 'ACTIVE' && !existingSub.deleted && belongsToIsaac) {
         activeSub = existingSub;
       }
     } catch {
@@ -330,7 +332,10 @@ export async function syncUserWhatsappPlanStatus(userId) {
       const paymentsList = await asaasRequest(
         `/subscriptions/${encodeURIComponent(profile.asaas_subscription_id)}/payments?limit=5`
       );
-      const payments = Array.isArray(paymentsList?.data) ? paymentsList.data : [];
+      const payments = (Array.isArray(paymentsList?.data) ? paymentsList.data : []).filter((p) => {
+        const pExtRef = String(p?.externalReference || '').trim().toLowerCase();
+        return !pExtRef || pExtRef.startsWith('isaac:');
+      });
       const paidPayment = payments.find(
         (p) => p.status === 'RECEIVED' || p.status === 'CONFIRMED' || p.status === 'RECEIVED_IN_CASH'
       );
@@ -448,7 +453,17 @@ export async function processAsaasWebhook(headers = {}, body = {}) {
 
   const event = String(body?.event || '').toUpperCase();
   const payment = body?.payment || body?.subscription || {};
-  const extRef = String(payment?.externalReference || '');
+  const extRef = String(payment?.externalReference || '').trim();
+
+  // Barreira estrita Multi-Empresa: se o evento carregar externalReference de outro produto/empresa (ex: horeb, lynxems, famicash, barbermindset), ignora imediatamente
+  if (extRef && !extRef.toLowerCase().startsWith('isaac:')) {
+    return {
+      ignored: true,
+      reason: 'foreign_company_external_reference',
+      externalReference: extRef,
+      event,
+    };
+  }
 
   // Caso seja qualquer cobrança ISAAC (isaac:*) cujo cliente tenha sido criado avulso sem grupo via PaymentLink, garante vínculo ao grupo Isaac
   if (extRef.toLowerCase().startsWith('isaac:') && payment?.customer) {
@@ -493,7 +508,20 @@ export async function processAsaasWebhook(headers = {}, body = {}) {
       .select(selectCols)
       .eq('asaas_customer_id', asaasCustomerId)
       .maybeSingle();
-    targetProfile = data || null;
+    if (data) {
+      if (cfg.apiKey) {
+        const cust = await asaasRequest(`/customers/${encodeURIComponent(asaasCustomerId)}`).catch(() => null);
+        if (!cust || !isCustomerExclusivelyInIsaacGroup(cust, cfg.customerGroup)) {
+          return {
+            ignored: true,
+            reason: 'foreign_or_mixed_group_customer',
+            asaasCustomerId,
+            event,
+          };
+        }
+      }
+      targetProfile = data;
+    }
   }
 
   if (!targetProfile) {
@@ -696,10 +724,7 @@ export async function getAdminAsaasOverview() {
       if (groupCusts) {
         const custList = Array.isArray(groupCusts.data) ? groupCusts.data : [];
         const exclusiveList = custList.filter((c) => isCustomerExclusivelyInIsaacGroup(c, cfg.customerGroup));
-        isaacGroupCustomerCount =
-          typeof groupCusts.totalCount === 'number' && groupCusts.totalCount > custList.length
-            ? groupCusts.totalCount
-            : exclusiveList.length;
+        isaacGroupCustomerCount = exclusiveList.length;
       }
 
       const isaacWh = (whList?.data || []).find(

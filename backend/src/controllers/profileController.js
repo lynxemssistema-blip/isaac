@@ -82,9 +82,16 @@ export async function updateProfile(req, res) {
     }
 
     if (preferences !== undefined && typeof preferences === 'object' && preferences !== null) {
+      const isCallerAdmin = req.user?.role === 'master' || req.user?.role === 'admin';
+      const safeIncomingPrefs = { ...preferences };
+      if (!isCallerAdmin) {
+        delete safeIncomingPrefs.whatsapp_admin_override;
+        delete safeIncomingPrefs.whatsapp_access_source;
+        delete safeIncomingPrefs.system_ai_config;
+      }
       const mergedPrefs = {
         ...(existingProfile?.preferences || {}),
-        ...preferences,
+        ...safeIncomingPrefs,
       };
       if (mergedPrefs.gemini_voice) {
         mergedPrefs.gemini_voice = normalizeGeminiVoiceId(mergedPrefs.gemini_voice);
