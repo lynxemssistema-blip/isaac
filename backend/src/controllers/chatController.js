@@ -1175,8 +1175,7 @@ export async function handleChatMessageStream(req, res) {
       if (!firstSentencePrewarmed) {
         prewarmReplyFirstSegment(fullReply).catch(() => {});
       }
-      extractAndSaveMemoryAsync(userId, transcription, reply);
-    maybeSummarizeSessionAsync(resolvedSessionId, userId);
+      maybeSummarizeSessionAsync(resolvedSessionId, userId);
     }
 
     sendSse({
