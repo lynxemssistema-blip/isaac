@@ -38,6 +38,8 @@ import {
   Pin,
   Download,
   Share2,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import {
   sendChatMessage,
@@ -338,6 +340,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
   const [isReflecting, setIsReflecting] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyLoadError, setHistoryLoadError] = useState('');
 
   // Agentes Especialistas e Perguntas Prontas de Condução
   const [activeAgents, setActiveAgents] = useState([]);
@@ -350,6 +353,27 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
   const [editingSessionId, setEditingSessionId] = useState(null);
   const [editingTitleText, setEditingTitleText] = useState('');
   const [isCreatingSession, setIsCreatingSession] = useState(false);
+
+  const sessionsRef = useRef([]);
+  const historyLoadErrorRef = useRef('');
+  const loadingHistoryRef = useRef(true);
+  const activeUserIdRef = useRef(user?.id || null);
+
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
+  useEffect(() => {
+    historyLoadErrorRef.current = historyLoadError;
+  }, [historyLoadError]);
+
+  useEffect(() => {
+    loadingHistoryRef.current = loadingHistory;
+  }, [loadingHistory]);
+
+  useEffect(() => {
+    activeUserIdRef.current = user?.id || null;
+  }, [user?.id]);
 
   // Estados de Streaming, Scroll e Reprodução/Gravação de Voz (declarados no topo para evitar TDZ)
   const isSendingOrStreamingRef = useRef(false);
@@ -679,58 +703,117 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
   };
 
 
+  const loadSessionsAndHistory = useCallback(async (uid, { isRetry = false } = {}) => {
+    if (!uid) {
+      setLoadingHistory(false);
+      return;
+    }
+
+    const retryDelays = [900, 2000];
+    setLoadingHistory(true);
+    setHistoryLoadError('');
+
+    try {
+      let userSessions = null;
+      let lastSessionsErr = null;
+
+      for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+        if (activeUserIdRef.current !== uid) return;
+        try {
+          userSessions = await fetchUserSessions(uid, { throwOnError: true });
+          lastSessionsErr = null;
+          break;
+        } catch (err) {
+          lastSessionsErr = err;
+          if (attempt < retryDelays.length) {
+            await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+          }
+        }
+      }
+
+      if (activeUserIdRef.current !== uid) return;
+      if (lastSessionsErr || !Array.isArray(userSessions)) {
+        throw lastSessionsErr || new Error('Não foi possível carregar suas conversas.');
+      }
+
+      setSessions(userSessions);
+
+      const savedSessionId = localStorage.getItem('izaque_active_session_id');
+      const matched = userSessions.find((s) => s.id === savedSessionId);
+      const currentId = matched ? matched.id : (userSessions[0]?.id || null);
+
+      setActiveSessionId(currentId);
+      if (currentId) {
+        localStorage.setItem('izaque_active_session_id', currentId);
+        let historyData = null;
+        let lastHistErr = null;
+
+        for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+          if (activeUserIdRef.current !== uid) return;
+          try {
+            historyData = await fetchChatHistory(uid, currentId, { throwOnError: true });
+            lastHistErr = null;
+            break;
+          } catch (err) {
+            lastHistErr = err;
+            if (attempt < retryDelays.length) {
+              await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+            }
+          }
+        }
+
+        if (activeUserIdRef.current !== uid) return;
+        if (lastHistErr) {
+          throw lastHistErr;
+        }
+
+        if (historyData && historyData.length > 0) {
+          setReflections(historyData);
+        } else {
+          const currentSessObj = userSessions.find((s) => s.id === currentId);
+          setReflections([
+            {
+              id: 'initial',
+              role: 'guide',
+              content: `Olá... Respire fundo e sinta-se em paz. Este é o seu espaço de reflexão dedicado a "${currentSessObj?.title || 'sua jornada'}", livre de cobranças ou julgamentos do mundo lá fora.\n\nO que tem pesado na sua mente ou no seu coração ultimamente?`,
+              timestamp: formatBrazilTime(),
+              memoriesRecalled: 0,
+              knowledgeApplied: 0,
+            },
+          ]);
+        }
+      }
+      setHistoryLoadError('');
+    } catch (err) {
+      if (activeUserIdRef.current !== uid) return;
+      console.warn('Histórico persistido indisponível no momento:', err?.message);
+      setHistoryLoadError(
+        isRetry
+          ? 'Ainda não foi possível sincronizar seu histórico com o servidor. Verifique sua conexão e tente novamente.'
+          : 'Não foi possível carregar o histórico anterior da sua conta agora.'
+      );
+    } finally {
+      if (activeUserIdRef.current === uid) {
+        setLoadingHistory(false);
+      }
+    }
+  }, []);
+
   // Carregar sessões e histórico persistente do banco de dados (Supabase izaque_chat_sessions & izaque_messages)
   useEffect(() => {
     if (!user?.id) {
+      setSessions([]);
+      setActiveSessionId(null);
+      setHistoryLoadError('');
       setLoadingHistory(false);
       return;
     }
 
     let isMounted = true;
-    const initSessionsAndHistory = async () => {
-      try {
-        setLoadingHistory(true);
-        const userSessions = await fetchUserSessions(user.id);
-        if (!isMounted) return;
-
-        setSessions(userSessions);
-
-        const savedSessionId = localStorage.getItem('izaque_active_session_id');
-        const matched = userSessions.find((s) => s.id === savedSessionId);
-        const currentId = matched ? matched.id : (userSessions[0]?.id || null);
-
-        setActiveSessionId(currentId);
-        if (currentId) {
-          localStorage.setItem('izaque_active_session_id', currentId);
-          const historyData = await fetchChatHistory(user.id, currentId);
-          if (isMounted) {
-            if (historyData && historyData.length > 0) {
-              setReflections(historyData);
-            } else {
-              const currentSessObj = userSessions.find((s) => s.id === currentId);
-              setReflections([
-                {
-                  id: 'initial',
-                  role: 'guide',
-                  content: `Olá... Respire fundo e sinta-se em paz. Este é o seu espaço de reflexão dedicado a "${currentSessObj?.title || 'sua jornada'}", livre de cobranças ou julgamentos do mundo lá fora.\n\nO que tem pesado na sua mente ou no seu coração ultimamente?`,
-                  timestamp: formatBrazilTime(),
-                  memoriesRecalled: 0,
-                  knowledgeApplied: 0,
-                },
-              ]);
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Histórico persistido indisponível no momento:', err?.message);
-      } finally {
-        if (isMounted) {
-          setLoadingHistory(false);
-        }
-      }
-    };
-
-    initSessionsAndHistory();
+    setSessions([]);
+    setActiveSessionId(null);
+    setHistoryLoadError('');
+    loadSessionsAndHistory(user.id);
 
     // Carregar conversas direcionadas criadas pelo Superadmin
     fetchPublicGuidedConversations()
@@ -741,10 +824,30 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
       })
       .catch((err) => console.warn('Aviso ao buscar conversas direcionadas:', err));
 
+    const handleSessionRecovery = () => {
+      if (!isMounted || !user?.id || isSendingOrStreamingRef.current || loadingHistoryRef.current) {
+        return;
+      }
+      if (sessionsRef.current.length === 0 || Boolean(historyLoadErrorRef.current)) {
+        loadSessionsAndHistory(user.id, { isRetry: true });
+      }
+    };
+
+    const handleVisibilityRecovery = () => {
+      if (document.visibilityState === 'visible') {
+        handleSessionRecovery();
+      }
+    };
+
+    window.addEventListener('isaac-auth-session-refreshed', handleSessionRecovery);
+    document.addEventListener('visibilitychange', handleVisibilityRecovery);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('isaac-auth-session-refreshed', handleSessionRecovery);
+      document.removeEventListener('visibilitychange', handleVisibilityRecovery);
     };
-  }, [user?.id]);
+  }, [user?.id, loadSessionsAndHistory]);
 
   // Sincronização contínua via HTTPS (sem depender de WebSocket Realtime do Supabase Self-Hosted)
   // Atualiza conversas originadas pelo WhatsApp ao focar a guia e a cada 15s enquanto a aba estiver visível
@@ -819,6 +922,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
 
     try {
       setLoadingHistory(true);
+      setHistoryLoadError('');
       setVisibleWindowSize(CHAT_VIRTUAL_WINDOW_STEP);
       needsInitialBottomPinRef.current = true;
       isUserNearBottomRef.current = true;
@@ -833,7 +937,7 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
       );
       setActiveGuidedTopic(matchedGuided || null);
 
-      const historyData = await fetchChatHistory(user.id, sessionId);
+      const historyData = await fetchChatHistory(user.id, sessionId, { throwOnError: true });
       if (historyData && historyData.length > 0) {
         setReflections(historyData);
       } else {
@@ -849,8 +953,10 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
           },
         ]);
       }
+      setHistoryLoadError('');
     } catch (err) {
       console.warn('Erro ao carregar sessão:', err);
+      setHistoryLoadError('Não foi possível carregar as mensagens desta conversa agora. Clique em "Tentar novamente".');
     } finally {
       setLoadingHistory(false);
     }
@@ -2369,6 +2475,23 @@ export default function ReflectionSpace({ user, onEditGuideName, onBackToHome, s
                 </p>
               </div>
             </div>
+          </div>
+        )}
+
+        {historyLoadError && !loadingHistory && (
+          <div className="mb-3 p-3.5 rounded-2xl bg-amber-50/95 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>{historyLoadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => user?.id && loadSessionsAndHistory(user.id, { isRetry: true })}
+              className="px-3 py-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 dark:bg-amber-600 dark:hover:bg-amber-500 text-white font-medium text-[11px] transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Tentar novamente</span>
+            </button>
           </div>
         )}
 

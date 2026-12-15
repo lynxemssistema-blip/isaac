@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText,
@@ -9,6 +9,7 @@ import {
   Scale,
   Calendar,
   Lock,
+  Loader2,
 } from 'lucide-react';
 
 export const TERMS_VERSION = 'v1.0-beta-2026';
@@ -20,7 +21,35 @@ export default function TermsOfUseModal({
   alreadyAccepted = false,
   acceptedAt = null,
 }) {
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setSubmitError('');
+      setSubmitting(false);
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const handleConfirmAccept = async () => {
+    if (!onAccept || submitting) return;
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const result = await onAccept();
+      if (result !== false && onClose) {
+        onClose();
+      }
+    } catch (err) {
+      setSubmitError(
+        err?.message || 'Não foi possível registrar seu aceite agora. Verifique sua conexão e tente novamente.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -188,34 +217,51 @@ export default function TermsOfUseModal({
           </div>
 
           {/* FOOTER COM BOTÕES */}
-          <div className="p-4 sm:p-5 border-t border-stone-200/80 dark:border-slate-800 bg-stone-50/90 dark:bg-slate-900/90 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-            <div className="text-[11px] text-stone-500 dark:text-stone-400 flex items-center gap-1.5 w-full sm:w-auto">
-              <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-              <span>Aceite registrado com carimbo forense (IP + Timestamp)</span>
-            </div>
+          <div className="p-4 sm:p-5 border-t border-stone-200/80 dark:border-slate-800 bg-stone-50/90 dark:bg-slate-900/90 flex flex-col gap-3 shrink-0">
+            {submitError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{submitError}</span>
+              </div>
+            )}
 
-            <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-stone-300 dark:border-slate-700 hover:bg-stone-200/60 dark:hover:bg-slate-800 text-stone-600 dark:text-stone-300 text-xs font-medium transition cursor-pointer"
-              >
-                Voltar
-              </button>
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="text-[11px] text-stone-500 dark:text-stone-400 flex items-center gap-1.5 w-full sm:w-auto">
+                <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Aceite registrado com carimbo forense (IP + Timestamp)</span>
+              </div>
 
-              {onAccept && (
+              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
                 <button
                   type="button"
-                  onClick={() => {
-                    onAccept();
-                    onClose();
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold tracking-wide shadow-md shadow-teal-700/20 transition flex items-center gap-2 active:scale-95 cursor-pointer"
+                  onClick={onClose}
+                  disabled={submitting}
+                  className="px-4 py-2.5 rounded-xl border border-stone-300 dark:border-slate-700 hover:bg-stone-200/60 dark:hover:bg-slate-800 text-stone-600 dark:text-stone-300 text-xs font-medium transition cursor-pointer disabled:opacity-50"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Li e Concordo com os Termos</span>
+                  Voltar
                 </button>
-              )}
+
+                {onAccept && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleConfirmAccept}
+                    className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold tracking-wide shadow-md shadow-teal-700/20 transition flex items-center gap-2 active:scale-95 cursor-pointer disabled:opacity-70 disabled:cursor-wait"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Registrando aceite...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Li e Concordo com os Termos</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </motion.div>

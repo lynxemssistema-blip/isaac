@@ -550,8 +550,10 @@ export async function downloadVoiceAudioBlob({ text, voiceName = 'Aoede' }) {
  * @param {string} [sessionId] ID da sessão específica
  * @returns {Promise<Array<{id: string, sessionId?: string, role: string, content: string, isVoice: boolean, durationSeconds: number, timestamp: string}>>}
  */
-export async function fetchChatHistory(userId, sessionId = null) {
+export async function fetchChatHistory(userId, sessionId = null, { throwOnError = false } = {}) {
   if (!userId) return [];
+
+  let lastError = null;
 
   // 1. Tenta buscar via Backend Hermes
   try {
@@ -571,33 +573,17 @@ export async function fetchChatHistory(userId, sessionId = null) {
           }));
         }
       }
+    } else {
+      lastError = new Error(`Falha ao carregar histórico (HTTP ${response.status}).`);
     }
-  } catch {}
+  } catch (err) {
+    lastError = err;
+  }
 
   // 2. FALLBACK DIRETO AO BANCO SUPABASE: Garante que as mensagens do usuário
   // carreguem 100% diretamente da nuvem, mesmo sem o backend Node ativo na VPS!
-  try {
-    let query = supabase
-      .from('izaque_messages')
-      .select('id, session_id, role, content, is_audio, audio_duration_seconds, created_at, izaque_agents(id, name, slug, type)')
-      .eq('user_id', userId);
-
-    if (sessionId) {
-      query = query.eq('session_id', sessionId);
-    }
-
-    const { data: messages, error } = await query
-      .order('created_at', { ascending: false })
-      .limit(200);
-
-    if (error) {
-      console.warn('⚠️ Erro ao consultar Supabase izaque_messages:', error.message);
-      return [];
-    }
-
-    const orderedMessages = sortChatMessagesChronologically(messages || []);
-
-    return orderedMessages.map((msg) => ({
+  const mapSupabaseMessages = (messages) =>
+    sortChatMessagesChronologically(messages || []).map((msg) => ({
       id: msg.id,
       sessionId: msg.session_id,
       role: msg.role === 'assistant' ? 'guide' : 'user',
@@ -614,10 +600,55 @@ export async function fetchChatHistory(userId, sessionId = null) {
         type: msg.izaque_agents.type,
       } : null,
     }));
+
+  try {
+    let query = supabase
+      .from('izaque_messages')
+      .select('id, session_id, role, content, is_audio, audio_duration_seconds, created_at, izaque_agents(id, name, slug, type)')
+      .eq('user_id', userId);
+
+    if (sessionId) {
+      query = query.eq('session_id', sessionId);
+    }
+
+    const { data: messages, error } = await query
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (!error) {
+      return mapSupabaseMessages(messages);
+    }
+    lastError = error;
+
+    // Fallback secundário sem o join de izaque_agents caso o relacionamento esteja restrito
+    let simpleQuery = supabase
+      .from('izaque_messages')
+      .select('id, session_id, role, content, is_audio, audio_duration_seconds, created_at')
+      .eq('user_id', userId);
+
+    if (sessionId) {
+      simpleQuery = simpleQuery.eq('session_id', sessionId);
+    }
+
+    const { data: simpleMsgs, error: simpleError } = await simpleQuery
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (!simpleError) {
+      return mapSupabaseMessages(simpleMsgs);
+    }
+
+    lastError = simpleError;
+    console.warn('⚠️ Erro ao consultar Supabase izaque_messages:', simpleError.message);
   } catch (err) {
+    lastError = err;
     console.warn('⚠️ Falha ao buscar histórico persistido do Supabase:', err?.message);
-    return [];
   }
+
+  if (throwOnError && lastError) {
+    throw lastError;
+  }
+  return [];
 }
 
 /**
@@ -646,16 +677,25 @@ export async function clearChatHistory(userId, sessionId = null) {
  * Busca todas as sessões de conversa do usuário
  * @param {string} userId
  */
-export async function fetchUserSessions(userId) {
+export async function fetchUserSessions(userId, { throwOnError = false } = {}) {
   if (!userId) return [];
+
+  let lastError = null;
 
   try {
     const res = await authFetch(`${BACKEND_URL}/api/chat/sessions/${userId}`);
     if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data)) return data;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (Array.isArray(data)) return data;
+      }
+    } else {
+      lastError = new Error(`Falha ao carregar sessões (HTTP ${res.status}).`);
     }
-  } catch {}
+  } catch (err) {
+    lastError = err;
+  }
 
   // Fallback direto ao Supabase
   try {
@@ -666,8 +706,14 @@ export async function fetchUserSessions(userId) {
       .order('updated_at', { ascending: false });
 
     if (!error && Array.isArray(data)) return data;
-  } catch {}
+    if (error) lastError = error;
+  } catch (err) {
+    lastError = err;
+  }
 
+  if (throwOnError && lastError) {
+    throw lastError;
+  }
   return [];
 }
 
