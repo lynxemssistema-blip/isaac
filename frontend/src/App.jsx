@@ -9,6 +9,7 @@ import TermsOfUseModal, { TERMS_VERSION } from './components/TermsOfUseModal';
 import { AlertTriangle, LifeBuoy, Loader2 } from 'lucide-react';
 import { applyAppTheme, getCurrentTheme, MULTI_THEME_ENABLED, LOCKED_ACTIVE_THEME_ID } from './services/themeService';
 import { fetchSystemSettings, acceptTermsOfUseApi } from './services/adminApi';
+import { authFetch, BACKEND_URL } from './services/authFetch';
 import { humanVoiceService } from './services/voiceService';
 import { sendAdminAuditTelemetry } from './services/adminAuditApi';
 import {
@@ -189,6 +190,20 @@ export default function App() {
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [systemSettings, setSystemSettings] = useState(null);
 
+  const profileLoadSeqRef = useRef(0);
+  const inFlightProfileLoadsRef = useRef(new Map());
+  const acceptedTermsUserIdsRef = useRef(new Set());
+  const userRef = useRef(null);
+  const profileRef = useRef(null);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
   const normalizeGuideName = (val) => {
     const clean = String(val || '').trim();
     if (!clean || /^izaque$/i.test(clean)) return 'Isaac';
@@ -207,84 +222,148 @@ export default function App() {
     return normalized;
   });
 
-  // Carregar perfil do usuário em public.izaque_profiles
+  // Carregar perfil do usuário em public.izaque_profiles (com fallback seguro no backend Hermes e deduplicação)
   const loadUserProfile = async (currentUser) => {
-    if (!currentUser) {
+    if (!currentUser?.id) {
+      profileLoadSeqRef.current += 1;
       setProfile(null);
       setLoadingProfile(false);
-      return;
+      return null;
     }
 
-    try {
-      const { data } = await supabase
-        .from('izaque_profiles')
-        .select('*')
-        .eq('id', currentUser.id)
-        .maybeSingle();
+    const uid = currentUser.id;
+    const existingPromise = inFlightProfileLoadsRef.current.get(uid);
+    if (existingPromise) {
+      return existingPromise;
+    }
 
-      if (data) {
-        setProfile(data);
-        setTextareaPersistenceContext({
-          userId: currentUser.id,
-          profile: data,
-          onProfileUpdated: (nextProf) => setProfile(nextProf),
-        });
-        hydrateTextareaSizesFromProfile(currentUser.id, data.preferences);
-        const isEdsonOrMaster =
-          String(data.email || currentUser.email || '').toLowerCase() === 'edsonmanoel2012@gmail.com' ||
-          data.role === 'master';
+    if (!profileRef.current || profileRef.current.id !== uid) {
+      setLoadingProfile(true);
+    }
 
-        // Sincroniza preferências do banco de dados (Supabase) com o localStorage e estado local
-        if (data.preferences && typeof data.preferences === 'object') {
-          const p = data.preferences;
-          if (p.guide_name) {
-            const safeGuide = normalizeGuideName(p.guide_name);
-            localStorage.setItem('isaac_guide_name', safeGuide);
-            localStorage.setItem('izaque_guide_name', safeGuide);
-            setGuideName(safeGuide);
+    const requestSeq = ++profileLoadSeqRef.current;
+
+    const loadPromise = (async () => {
+      try {
+        let resolvedProfile = null;
+
+        try {
+          const { data, error } = await supabase
+            .from('izaque_profiles')
+            .select('*')
+            .eq('id', uid)
+            .maybeSingle();
+
+          if (!error && data) {
+            resolvedProfile = data;
           }
-          if (p.ambient_track) localStorage.setItem('izaque_ambient_track', p.ambient_track);
-          if (p.ambient_volume !== undefined) localStorage.setItem('izaque_ambient_volume', p.ambient_volume.toString());
-          if (p.ambient_enabled !== undefined) localStorage.setItem('izaque_ambient_enabled', p.ambient_enabled ? 'true' : 'false');
-          if (p.immersive_voice !== undefined) localStorage.setItem('izaque_immersive_voice', p.immersive_voice ? 'true' : 'false');
-          if (!MULTI_THEME_ENABLED) {
-            localStorage.setItem('isaac_app_theme', LOCKED_ACTIVE_THEME_ID);
-            localStorage.setItem('izaque_app_theme', LOCKED_ACTIVE_THEME_ID);
-            applyAppTheme(LOCKED_ACTIVE_THEME_ID);
-          } else if (p.app_theme) {
-            localStorage.setItem('isaac_app_theme', p.app_theme);
-            localStorage.setItem('izaque_app_theme', p.app_theme);
-            applyAppTheme(p.app_theme);
-          }
-
-          if (p.voice_engine || p.gemini_voice || p.voice_rate !== undefined || p.voice_uri) {
-            localStorage.setItem('isaac_user_voice_customized', 'true');
-            humanVoiceService.saveSettings({
-              voiceEngine: p.voice_engine || 'gemini',
-              geminiVoice: p.gemini_voice || 'Aoede',
-              voiceURI: p.voice_uri ?? '',
-              gender: p.voice_gender || 'male',
-              rate: p.voice_rate !== undefined ? Number(p.voice_rate) : 0.90,
-              pitch: p.voice_pitch !== undefined ? Number(p.voice_pitch) : 0.95,
-              preferBrowser: p.prefer_browser !== undefined ? Boolean(p.prefer_browser) : (p.voice_engine === 'browser'),
-            });
-          }
-
-          window.dispatchEvent(new Event('storage'));
+        } catch {
+          // Segue para fallback via backend
         }
-      } else {
-        setProfile({
-          id: currentUser.id,
+
+        if (!resolvedProfile) {
+          try {
+            const res = await authFetch(`${BACKEND_URL}/api/profile/${uid}`);
+            if (res.ok) {
+              const ct = res.headers.get('content-type') || '';
+              if (ct.includes('application/json')) {
+                const backendProfile = await res.json();
+                if (backendProfile && backendProfile.id) {
+                  resolvedProfile = backendProfile;
+                }
+              }
+            }
+          } catch {
+            // Segue para fallback local controlado
+          }
+        }
+
+        if (requestSeq !== profileLoadSeqRef.current && userRef.current?.id !== uid) {
+          return null;
+        }
+
+        if (resolvedProfile) {
+          const finalProfile =
+            acceptedTermsUserIdsRef.current.has(uid) && resolvedProfile.terms_accepted !== true
+              ? { ...resolvedProfile, terms_accepted: true }
+              : resolvedProfile;
+
+          setProfile(finalProfile);
+          setTextareaPersistenceContext({
+            userId: uid,
+            profile: finalProfile,
+            onProfileUpdated: (nextProf) => setProfile(nextProf),
+          });
+          hydrateTextareaSizesFromProfile(uid, finalProfile.preferences);
+
+          // Sincroniza preferências do banco de dados (Supabase) com o localStorage e estado local
+          if (finalProfile.preferences && typeof finalProfile.preferences === 'object') {
+            const p = finalProfile.preferences;
+            if (p.guide_name) {
+              const safeGuide = normalizeGuideName(p.guide_name);
+              localStorage.setItem('isaac_guide_name', safeGuide);
+              localStorage.setItem('izaque_guide_name', safeGuide);
+              setGuideName(safeGuide);
+            }
+            if (p.ambient_track) localStorage.setItem('izaque_ambient_track', p.ambient_track);
+            if (p.ambient_volume !== undefined) localStorage.setItem('izaque_ambient_volume', p.ambient_volume.toString());
+            if (p.ambient_enabled !== undefined) localStorage.setItem('izaque_ambient_enabled', p.ambient_enabled ? 'true' : 'false');
+            if (p.immersive_voice !== undefined) localStorage.setItem('izaque_immersive_voice', p.immersive_voice ? 'true' : 'false');
+            if (!MULTI_THEME_ENABLED) {
+              localStorage.setItem('isaac_app_theme', LOCKED_ACTIVE_THEME_ID);
+              localStorage.setItem('izaque_app_theme', LOCKED_ACTIVE_THEME_ID);
+              applyAppTheme(LOCKED_ACTIVE_THEME_ID);
+            } else if (p.app_theme) {
+              localStorage.setItem('isaac_app_theme', p.app_theme);
+              localStorage.setItem('izaque_app_theme', p.app_theme);
+              applyAppTheme(p.app_theme);
+            }
+
+            if (p.voice_engine || p.gemini_voice || p.voice_rate !== undefined || p.voice_uri) {
+              localStorage.setItem('isaac_user_voice_customized', 'true');
+              humanVoiceService.saveSettings({
+                voiceEngine: p.voice_engine || 'gemini',
+                geminiVoice: p.gemini_voice || 'Aoede',
+                voiceURI: p.voice_uri ?? '',
+                gender: p.voice_gender || 'male',
+                rate: p.voice_rate !== undefined ? Number(p.voice_rate) : 0.90,
+                pitch: p.voice_pitch !== undefined ? Number(p.voice_pitch) : 0.95,
+                preferBrowser: p.prefer_browser !== undefined ? Boolean(p.prefer_browser) : (p.voice_engine === 'browser'),
+              });
+            }
+
+            window.dispatchEvent(new Event('storage'));
+          }
+
+          return finalProfile;
+        }
+
+        // Mantém perfil real anterior do mesmo usuário se houver; caso contrário marca como fallback
+        // para NÃO disparar falsamente o modal de Termos de Uso nem sobrescrever estado real.
+        if (profileRef.current?.id === uid && !profileRef.current.__isFallbackProfile) {
+          return profileRef.current;
+        }
+
+        const fallbackProfile = {
+          id: uid,
           email: currentUser.email,
-          full_name: currentUser.user_metadata?.full_name || currentUser.email.split('@')[0],
+          full_name: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'Viajante',
           role: currentUser.email === 'edsonmanoel2012@gmail.com' ? 'master' : 'user',
-        });
+          __isFallbackProfile: true,
+        };
+        setProfile(fallbackProfile);
+        return fallbackProfile;
+      } catch (err) {
+        console.error('Erro ao carregar perfil:', err);
+        return null;
+      } finally {
+        inFlightProfileLoadsRef.current.delete(uid);
+        setLoadingProfile(false);
       }
-    } catch (err) {
-      console.error('Erro ao carregar perfil:', err);
-    } finally {
-      setLoadingProfile(false);
-    }
+    })();
+
+    inFlightProfileLoadsRef.current.set(uid, loadPromise);
+    return loadPromise;
   };
 
   const activeTabRef = useRef(activeTab);
@@ -521,17 +600,28 @@ export default function App() {
       }
     });
 
+    const handleSessionRefreshed = () => {
+      const currentUser = userRef.current;
+      if (currentUser?.id && (!profileRef.current || profileRef.current.__isFallbackProfile)) {
+        loadUserProfile(currentUser);
+      }
+    };
+    window.addEventListener('isaac-auth-session-refreshed', handleSessionRefreshed);
+
     return () => {
       subscription.unsubscribe();
       window.removeEventListener('app-theme-changed', handleThemeChange);
       window.removeEventListener('system-settings-updated', handleSystemSettingsUpdated);
+      window.removeEventListener('isaac-auth-session-refreshed', handleSessionRefreshed);
     };
   }, []);
 
   const handleLogout = async () => {
+    acceptedTermsUserIdsRef.current.clear();
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
+    setIsTermsPromptOpen(false);
     setActiveTab('landing');
   };
 
@@ -544,6 +634,13 @@ export default function App() {
       return;
     }
     if (user && profile && !loadingProfile) {
+      if (profile.__isFallbackProfile) {
+        return;
+      }
+      if (acceptedTermsUserIdsRef.current.has(user.id)) {
+        setIsTermsPromptOpen(false);
+        return;
+      }
       if (profile.terms_accepted !== true) {
         setIsTermsPromptOpen(true);
       } else {
@@ -553,14 +650,24 @@ export default function App() {
   }, [user, profile, loadingProfile, directSignupRoute, isInscriptionRoute]);
 
   const handleAcceptTerms = async () => {
-    if (!user) return;
-    try {
-      await acceptTermsOfUseApi({ userId: user.id, termsVersion: TERMS_VERSION });
-      setProfile((prev) => (prev ? { ...prev, terms_accepted: true } : prev));
-      setIsTermsPromptOpen(false);
-    } catch (err) {
-      console.error('Erro ao aceitar termos de uso:', err);
+    if (!user?.id) {
+      throw new Error('Sessão não identificada. Faça login novamente para registrar o aceite.');
     }
+    const res = await acceptTermsOfUseApi({ userId: user.id, termsVersion: TERMS_VERSION });
+    if (!res?.success || res?.profile?.terms_accepted !== true) {
+      throw new Error('Não foi possível confirmar a gravação do aceite no banco de dados. Tente novamente.');
+    }
+    acceptedTermsUserIdsRef.current.add(user.id);
+    setProfile((prev) => ({
+      ...(prev || {}),
+      ...(res.profile || {}),
+      terms_accepted: true,
+      terms_accepted_at: res.profile?.terms_accepted_at || res.timestamp || new Date().toISOString(),
+      terms_version: res.profile?.terms_version || TERMS_VERSION,
+      __isFallbackProfile: false,
+    }));
+    setIsTermsPromptOpen(false);
+    return true;
   };
 
   const handleAuthSuccess = (loggedUser, savedProfile = null) => {

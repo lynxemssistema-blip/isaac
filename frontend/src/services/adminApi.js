@@ -1316,7 +1316,12 @@ export async function acceptTermsOfUseApi({ userId, termsVersion = 'v1.0-beta-20
     });
     if (res.ok) {
       const ct = res.headers.get('content-type') || '';
-      if (ct.includes('application/json')) return await res.json();
+      if (ct.includes('application/json')) {
+        const payload = await res.json();
+        if (payload?.success === true && payload?.profile?.terms_accepted === true) {
+          return payload;
+        }
+      }
     }
   } catch {}
 
@@ -1349,7 +1354,9 @@ export async function acceptTermsOfUseApi({ userId, termsVersion = 'v1.0-beta-20
     .select()
     .single();
 
-  if (error) throw error;
+  if (error || !data || data.terms_accepted !== true) {
+    throw error || new Error('Não foi possível salvar o aceite dos Termos. Verifique sua conexão e tente novamente.');
+  }
   return { success: true, profile: data, timestamp: now };
 }
 

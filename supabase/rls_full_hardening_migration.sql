@@ -293,4 +293,19 @@ SET asaas_customer_id = NULL,
 WHERE email = 'edsonmanoel2012@gmail.com'
   AND asaas_customer_id = 'cus_000216719938';
 
+-- 8. Políticas RLS para fallback seguro de aceite de termos (INSERT e SELECT próprios, sem UPDATE/DELETE)
+DROP POLICY IF EXISTS "Users insert own terms acceptance" ON public.izaque_terms_acceptances;
+CREATE POLICY "Users insert own terms acceptance"
+  ON public.izaque_terms_acceptances
+  FOR INSERT
+  TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users read own terms acceptance" ON public.izaque_terms_acceptances;
+CREATE POLICY "Users read own terms acceptance"
+  ON public.izaque_terms_acceptances
+  FOR SELECT
+  TO authenticated
+  USING ((SELECT auth.uid()) = user_id);
+
 NOTIFY pgrst, 'reload schema';

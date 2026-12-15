@@ -3422,11 +3422,16 @@ export async function updateSystemSettings(req, res) {
  */
 export async function acceptTermsOfUse(req, res) {
   try {
-    const { userId, termsVersion } = req.body;
-    if (!userId) {
+    const isAdminActor = req.user?.role === 'master' || req.user?.role === 'admin';
+    const effectiveUserId = isAdminActor
+      ? (req.body?.userId || req.user?.id)
+      : req.user?.id;
+
+    if (!effectiveUserId) {
       return res.status(400).json({ error: 'userId é obrigatório.' });
     }
 
+    const { termsVersion } = req.body || {};
     const clientIp = req.headers['x-forwarded-for']
       ? req.headers['x-forwarded-for'].split(',')[0].trim()
       : req.socket?.remoteAddress || req.ip || '127.0.0.1';
@@ -3439,7 +3444,7 @@ export async function acceptTermsOfUse(req, res) {
     const { error: logError } = await supabaseAdmin
       .from('izaque_terms_acceptances')
       .insert({
-        user_id: userId,
+        user_id: effectiveUserId,
         terms_version: version,
         accepted: true,
         accepted_at: now,
@@ -3460,15 +3465,18 @@ export async function acceptTermsOfUse(req, res) {
         terms_version: version,
         updated_at: now,
       })
-      .eq('id', userId)
+      .eq('id', effectiveUserId)
       .select()
-      .single();
+      .maybeSingle();
 
-    if (profileError) {
-      console.warn('⚠️ Erro ao atualizar perfil com termos:', profileError);
+    if (profileError || !updatedProfile || updatedProfile.terms_accepted !== true) {
+      console.error('❌ Falha ao atualizar perfil com aceite dos termos:', profileError?.message || 'Perfil não atualizado');
+      return res.status(500).json({
+        error: 'Não foi possível gravar o aceite dos Termos no seu perfil. Tente novamente.',
+      });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Termos de uso aceitos e registrados com prova técnica forense.',
       timestamp: now,
@@ -3478,7 +3486,7 @@ export async function acceptTermsOfUse(req, res) {
     });
   } catch (error) {
     console.error('❌ Erro no aceite de termos de uso:', error);
-    res.status(500).json({ error: 'Erro ao registrar aceite de termos: ' + error.message });
+    return res.status(500).json({ error: 'Erro ao registrar aceite de termos: ' + error.message });
   }
 }
 
