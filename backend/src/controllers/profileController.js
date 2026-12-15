@@ -156,22 +156,29 @@ export async function updateProfile(req, res) {
       }
     }
 
-    // 3. Sincroniza também no auth.users metadata para manter compatibilidade
+    // 3. Sincroniza apenas campos leves em auth.users metadata (NUNCA gravar preferences/blob para não estourar o limite de 8KB do JWT)
     try {
       const metaToUpdate = {};
       if (updatePayload.full_name !== undefined) metaToUpdate.full_name = updatePayload.full_name;
       if (updatePayload.phone !== undefined) metaToUpdate.phone = updatePayload.phone;
-      if (updatePayload.avatar_url !== undefined) metaToUpdate.avatar_url = updatePayload.avatar_url;
+      if (
+        updatePayload.avatar_url !== undefined &&
+        /^https?:\/\//i.test(updatePayload.avatar_url) &&
+        updatePayload.avatar_url.length <= 500
+      ) {
+        metaToUpdate.avatar_url = updatePayload.avatar_url;
+      }
       if (updatePayload.birth_date !== undefined) metaToUpdate.birth_date = updatePayload.birth_date;
       if (updatePayload.city !== undefined) metaToUpdate.city = updatePayload.city;
       if (updatePayload.state !== undefined) metaToUpdate.state = updatePayload.state;
       if (updatePayload.occupation !== undefined) metaToUpdate.occupation = updatePayload.occupation;
       if (updatePayload.main_goal !== undefined) metaToUpdate.main_goal = updatePayload.main_goal;
-      if (updatePayload.preferences !== undefined) metaToUpdate.preferences = updatePayload.preferences;
 
-      await supabaseAdmin.auth.admin.updateUserById(userId, {
-        user_metadata: metaToUpdate,
-      });
+      if (Object.keys(metaToUpdate).length > 0) {
+        await supabaseAdmin.auth.admin.updateUserById(userId, {
+          user_metadata: metaToUpdate,
+        });
+      }
     } catch (metaErr) {
       console.warn('⚠️ Aviso ao sincronizar metadata em auth.users:', metaErr.message);
     }
